@@ -36,7 +36,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.3")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.4")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -152,6 +152,7 @@ namespace SpiritIslandKo
         {
             if (T == null) return;
             if (keepWordsWhole) KeepWordsWhole();
+            AddSpareFont();
             // labels enabled before the OnEnable patch existed, if the plugin came after the first scene
             int n = 0;
             foreach (var type in savedLabelTypes)
@@ -171,6 +172,22 @@ namespace SpiritIslandKo
                 else rule.Invoke(null, new object[] { true });
             }
             catch (Exception e) { Log.LogWarning("line breaking: " + e); }
+        }
+
+        // The Korean fonts that stand in for the game's own have no • – — −, so those signs would show as empty boxes, on Korean help
+        // pages as well as in the original English. TextMesh Pro goes through this list for what a label's font lacks, and the game
+        // has one more font, which has them all.
+        static void AddSpareFont()
+        {
+            try
+            {
+                var settings = FindUI("TMPro.TMP_Settings"); var font = FindUI("TMPro.TMP_FontAsset");
+                var fonts = settings == null ? null : AccessTools.PropertyGetter(settings, "fallbackFontAssets")?.Invoke(null, null) as System.Collections.IList;
+                var spare = font == null ? null : Resources.Load("Fonts & Materials/LiberationSans SDF", font);
+                if (fonts == null || spare == null) Log.LogWarning("spare font not found: bullets and dashes may show as empty boxes");
+                else if (!fonts.Contains(spare)) fonts.Add(spare);
+            }
+            catch (Exception e) { Log.LogWarning("spare font: " + e); }
         }
 
         // Translate the saved text and put it on the label. Saved text may hold sprites written into the scene

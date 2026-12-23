@@ -6,8 +6,9 @@
 //
 // A release has two files with fixed names (tools/release.sh makes them):
 //   version.txt         'version: 1.2.0', 'sha256: ...' (of the zip), an empty line, then what has changed, in Korean
-//   SpiritIslandKo.zip  what players download by hand. The updater takes the folder that holds SpiritIslandKo.dll, wherever the
-//                       player has put that folder, and itself if there is a new SpiritIslandKoUpdater.dll; the rest is left out.
+//   SpiritIslandKo.zip  what players download by hand. The updater takes the folder that holds SpiritIslandKo.dll, the folders of the
+//                       other plugins in the zip (font, word wrap, menu) as far as the player still has them, wherever the player
+//                       has put all these folders, and itself if there is a new SpiritIslandKoUpdater.dll; the rest is left out.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -120,8 +121,8 @@ namespace SpiritIslandKoUpdater
             string plugin = null; Version installed = null;
             foreach (string dll in Files(Plugins, PluginFile))
             {
-                var version = VersionOf(File.ReadAllBytes(dll));
-                if (version != null && (installed == null || version > installed)) { plugin = dll; installed = version; }   // of two copies BepInEx loads the newer one
+                var p = PluginInfo.Read(File.ReadAllBytes(dll));
+                if (p != null && p.Id == PluginId && (installed == null || p.Version > installed)) { plugin = dll; installed = p.Version; }   // of two copies BepInEx loads the newer one
             }
             if (plugin == null) { Log("the Korean patch is not installed"); return; }
 
@@ -134,7 +135,8 @@ namespace SpiritIslandKoUpdater
             if (hash != release.Sha256) throw new InvalidDataException("the download is damaged");
             byte[] updater;
             var files = Place(Zip.Read(zip), Path.GetDirectoryName(plugin), out updater);
-            if (VersionOf(files[files.Count - 1].Value) != release.Version) throw new InvalidDataException("version.txt and the zip do not belong together");
+            var fetched = PluginInfo.Read(files[files.Count - 1].Value);
+            if (fetched == null || fetched.Id != PluginId || fetched.Version != release.Version) throw new InvalidDataException("version.txt and the zip do not belong together");
             Exchange(files);
             Log($"updated from {installed} to {release.Version}");
 
@@ -145,20 +147,32 @@ namespace SpiritIslandKoUpdater
             catch (Exception e) { Log("the updater itself stays as it is: " + e.Message); }
         }
 
-        // Where the files of the zip go. Files that are the same already are left out; the plugin's DLL is always there and comes last.
-        static List<KeyValuePair<string, byte[]>> Place(List<KeyValuePair<string, byte[]>> zip, string folder, out byte[] updater)
+        // Where the files of the zip go: the patch to the folder its DLL lies in now, and so do the plugins that come with it. One that the
+        // player has deleted stays away, and one that is newer here stays as it is. Files that are the same already are left out; the
+        // patch's own DLL is always there and comes last.
+        List<KeyValuePair<string, byte[]>> Place(List<KeyValuePair<string, byte[]>> zip, string folder, out byte[] updater)
         {
             var plugin = zip.Where(f => NameOf(f.Key) == PluginFile).ToList();
             if (plugin.Count != 1) throw new InvalidDataException("the zip needs one " + PluginFile);
-            string root = plugin[0].Key.Substring(0, plugin[0].Key.Length - PluginFile.Length);
+            string root = FolderOf(plugin[0].Key);
+            var places = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(root, folder) };   // folder in the zip, folder here
+            foreach (var f in zip.Where(f => f.Key.EndsWith(".dll", StringComparison.Ordinal) && !f.Key.StartsWith(root, StringComparison.Ordinal) && !root.StartsWith(FolderOf(f.Key), StringComparison.Ordinal)))
+            {
+                var other = PluginInfo.Read(f.Value);
+                if (other == null) continue;
+                string here = Files(Plugins, NameOf(f.Key)).FirstOrDefault(dll => { var p = PluginInfo.Read(File.ReadAllBytes(dll)); return p != null && p.Id == other.Id && p.Version <= other.Version; });
+                if (here == null) Log($"left out: {NameOf(f.Key)} is not here, or newer");
+                else places.Add(new KeyValuePair<string, string>(FolderOf(f.Key), Path.GetDirectoryName(here)));
+            }
             var files = new List<KeyValuePair<string, byte[]>>(); updater = null;
             foreach (var f in zip)
             {
                 if (NameOf(f.Key) == UpdaterFile) { updater = f.Value; continue; }
-                if (!f.Key.StartsWith(root, StringComparison.Ordinal) || NameOf(f.Key) == PluginFile) continue;
-                var parts = f.Key.Substring(root.Length).Split('/');
+                var place = places.FirstOrDefault(p => f.Key.StartsWith(p.Key, StringComparison.Ordinal));
+                if (place.Value == null || NameOf(f.Key) == PluginFile) continue;
+                var parts = f.Key.Substring(place.Key.Length).Split('/');
                 if (parts.Any(p => p.Trim(' ', '.') == "" || p.IndexOf(':') >= 0 || p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)) throw new InvalidDataException("odd file name in the zip: " + f.Key);
-                string path = parts.Aggregate(folder, Path.Combine);
+                string path = parts.Aggregate(place.Value, Path.Combine);
                 if (!Same(path, f.Value)) files.Add(new KeyValuePair<string, byte[]>(path, f.Value));
             }
             files.Add(new KeyValuePair<string, byte[]>(Path.Combine(folder, PluginFile), plugin[0].Value));
@@ -225,16 +239,26 @@ namespace SpiritIslandKoUpdater
 
         static string[] Files(string folder, string pattern) => Directory.Exists(folder) ? Directory.GetFiles(folder, pattern, SearchOption.AllDirectories) : new string[0];
         static string NameOf(string entry) => entry.Substring(entry.LastIndexOf('/') + 1);
+        static string FolderOf(string entry) => entry.Substring(0, entry.LastIndexOf('/') + 1);
         static bool Same(string path, byte[] content) => File.Exists(path) && new FileInfo(path).Length == content.Length && File.ReadAllBytes(path).SequenceEqual(content);
+    }
 
-        // The version BepInEx shows for the plugin: third value of its [BepInPlugin(id, name, version)]. null: another DLL.
-        static Version VersionOf(byte[] dll)
+    // What BepInEx reads from a plugin: [BepInPlugin(id, name, version)]
+    sealed class PluginInfo
+    {
+        public string Id; public Version Version;
+
+        public static PluginInfo Read(byte[] dll)   // null: not a plugin
         {
-            using (var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(dll)))
-                foreach (var type in assembly.MainModule.Types)
-                    foreach (var a in type.CustomAttributes)
-                        if (a.AttributeType.FullName == "BepInEx.BepInPlugin" && (string)a.ConstructorArguments[0].Value == PluginId)
-                            return new Version((string)a.ConstructorArguments[2].Value);
+            try
+            {
+                using (var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(dll)))
+                    foreach (var type in assembly.MainModule.Types)
+                        foreach (var a in type.CustomAttributes)
+                            if (a.AttributeType.FullName == "BepInEx.BepInPlugin")
+                                return new PluginInfo { Id = (string)a.ConstructorArguments[0].Value, Version = new Version((string)a.ConstructorArguments[2].Value) };
+            }
+            catch (Exception) { }   // no .NET DLL at all, or a damaged one
             return null;
         }
     }

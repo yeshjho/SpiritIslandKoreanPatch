@@ -4,8 +4,6 @@
 
 Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드입니다. 게임 파일은 고치지 않고, 글이 화면에 뜨는 순간에 한국어로 바꿉니다.
 
-> **아직 준비 중입니다.** 한글 글꼴이 들어 있지 않아서, 지금 올라와 있는 파일만으로는 한글이 제대로 보이지 않을 수 있습니다.
-
 ## 설치
 
 1. [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.5)의 `BepInEx_win_x64_5.4.23.5.zip`을 받아 게임 폴더에 풉니다.
@@ -13,6 +11,19 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 3. 게임을 켭니다.
 
 게임 폴더는 Steam 라이브러리에서 게임을 마우스 오른쪽 버튼으로 누르고 '관리', '로컬 파일 보기'를 차례로 고르면 열립니다.
+
+## 들어 있는 것
+
+`BepInEx\plugins` 폴더에 네 가지가 들어갑니다.
+
+| 폴더 | 하는 일 |
+| --- | --- |
+| `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. |
+| `YeshjhoKoreanFontReplacerPlugin` | 게임의 글꼴을 한글 글꼴로 바꿉니다. |
+| `YeshjhoKoreanWordWrapPlugin` | 낱말 중간에서 줄이 바뀌지 않게 합니다. |
+| `YeshjhoMainMenuAnimationSkipPlugin` | 메인 메뉴의 시작 애니메이션을 건너뜁니다. 애니메이션을 보고 싶으면 이 폴더를 지우면 됩니다. |
+
+`BepInEx\patchers`에는 새 버전을 확인하는 `SpiritIslandKoUpdater.dll`이 들어갑니다.
 
 ## 영어 원문 보기
 
@@ -22,14 +33,22 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 게임을 켤 때 이 저장소에 새 버전이 있는지 한 번 확인하고, 있으면 업데이트할지 물어봅니다. '예'를 누르면 새 버전으로 바뀐 채 게임이 시작됩니다.
 
+- 지운 플러그인은 업데이트해도 다시 생기지 않습니다.
 - 묻지 않고 바로 업데이트하려면 `BepInEx\config\yeshjho.spiritisland.ko.updater.cfg`에서 `Ask = false`로 바꿉니다.
 - 자동 업데이트를 끄려면 `BepInEx\patchers\SpiritIslandKoUpdater.dll`을 지웁니다. 한글 패치는 그대로 작동합니다.
 - 업데이터는 이 저장소의 최신 릴리스 파일을 내려받기만 합니다. 컴퓨터나 게임의 정보는 보내지 않습니다.
 
 ## 지우기
 
-`BepInEx\plugins\SpiritIslandKo` 폴더와 `BepInEx\patchers\SpiritIslandKoUpdater.dll`을 지웁니다.
+`BepInEx\plugins`에서 위의 폴더 네 개를, `BepInEx\patchers`에서 `SpiritIslandKoUpdater.dll`을 지웁니다.
 
 ## 문제 신고
 
 [Issues](../../issues)에 화면 사진과 `BepInEx\LogOutput.log` 파일을 올려 주세요.
+
+## 글꼴
+
+글꼴 파일에는 아래 두 글꼴을 고친 것이 들어 있습니다. 자세한 내용은 글꼴 폴더의 `FONTS.txt`에 있습니다.
+
+- 경기천년제목: 저작권은 경기도에 있습니다.
+- 페이퍼로지(Paperlogy): © 2024 PT&. [SIL Open Font License 1.1](https://scripts.sil.org/OFL)을 따릅니다.
