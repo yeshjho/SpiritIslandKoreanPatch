@@ -22,6 +22,12 @@
 //  - While a key is held (left Alt unless the settings say otherwise) every label shows the game's English. For that the
 //    patches above also note the English of each text (Originals) and of each label (Label), and Frame turns the labels
 //    when the key goes down or up. LandView3D.Configure (postfix): see LandPostfix.
+//  - Text the game copies to the clipboard: the story on the end screen (EndGameViewController.ExportJournalText,
+//    Journal.GetDisplayText, SharingHelper.ShareText), the line that goes with a screenshot of the end screen
+//    (SharingHelper.ShareScreenshotWithText) and the invitation to a multiplayer game (MultiplayerInfoPanel.InviteClicked).
+//    See TranslateShared.
+//  - What the game tells Discord (DiscordManager.UpdatePresence: 'In Game: England 2', 'Turn 3 Spirit Phase') and the timeline
+//    of Steam's game recording (TimelineHelper.SetDescription, AddEvent). See TranslateStatus.
 //  - EventSystem.Update (postfix): what has to run in every frame. The plugin's own Start and Update cannot be relied on:
 //    a game may remove the object that BepInEx puts its plugins on before the first frame, and only the patches go on.
 using System;
@@ -36,7 +42,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.5")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.6")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -105,6 +111,9 @@ namespace SpiritIslandKo
             if (everyFrame == null) Logger.LogWarning("EventSystem.Update not found: the key for the original text may not work");
             else harmony.Patch(everyFrame, postfix: new HarmonyMethod(typeof(KoPlugin), nameof(Frame)));
 
+            TranslateShared(harmony);
+            TranslateStatus(harmony);
+
             if (!direct.Value) return;
             foreach (var name in new[] { "TMPro.TMP_InputField", "UnityEngine.UI.InputField" })
             {
@@ -144,6 +153,7 @@ namespace SpiritIslandKo
         static void Frame()
         {
             if (!begun) { begun = true; Begin(); }
+            story = false;   // left on if the game's own code failed
             CheckKey();
         }
 
@@ -303,6 +313,135 @@ namespace SpiritIslandKo
             {
                 if (labelErrors++ < 5) Log?.LogWarning("achievement: " + e);
             }
+        }
+
+        // ---------------- text for the clipboard ----------------
+        // The end screen copies the story of the game as Markdown. For that the game takes the lines that its story panel shows,
+        // cuts the braces off their icons ('{Explorer}') and writes '**' for <b>. So each line is translated on its way there, with
+        // words for the icons. The head of a turn is the game's own; it is translated when the whole text is handed over. While
+        // the key for the original text is held, the game copies its English. What it copies about achievements is for the
+        // developer's support and stays as it is.
+        static bool story;   // the story is being copied, in Korean
+        static Type journalEntry;
+        static System.Reflection.PropertyInfo clipboard;   // GUIUtility.systemCopyBuffer
+        void TranslateShared(Harmony harmony)
+        {
+            const string view = "Handelabra.SpiritIsland.View.", stays = "the story of a game is copied in English";
+            const string model = "Handelabra.SpiritIsland.Engine.Model.";
+            journalEntry = Find(model + "JournalEntry", "SpiritIslandEngine");
+            if (Patch(harmony, model + "Journal", "SpiritIslandEngine", "GetDisplayText", stays, post: nameof(JournalPostfix))
+                && Patch(harmony, view + "SharingHelper", "MainAssembly", "ShareText", stays, pre: nameof(ShareTextPrefix)))
+                Patch(harmony, view + "EndGameViewController", "MainAssembly", "ExportJournalText", stays, nameof(StoryPrefix), nameof(StoryPostfix));
+            Patch(harmony, view + "SharingHelper", "MainAssembly", "ShareScreenshotWithText", "the text for a screenshot of the end screen stays in English", pre: nameof(ScreenshotPrefix));
+            var gui = Find("UnityEngine.GUIUtility", "UnityEngine.IMGUIModule");
+            clipboard = gui == null ? null : AccessTools.Property(gui, "systemCopyBuffer");
+            if (clipboard is null) Logger.LogWarning("GUIUtility.systemCopyBuffer not found: the invitation to a multiplayer game stays in English");
+            else Patch(harmony, view + "MultiplayerInfoPanel", "MainAssembly", "InviteClicked", "the invitation to a multiplayer game stays in English", post: nameof(InvitePostfix));
+        }
+
+        bool Patch(Harmony harmony, string typeName, string assembly, string method, string otherwise, string pre = null, string post = null)
+        {
+            try
+            {
+                var type = Find(typeName, assembly); var target = type == null ? null : AccessTools.Method(type, method);
+                if (target == null) Logger.LogWarning($"{typeName}.{method} not found: {otherwise}");
+                else
+                {
+                    harmony.Patch(target, prefix: pre == null ? null : new HarmonyMethod(typeof(KoPlugin), pre), postfix: post == null ? null : new HarmonyMethod(typeof(KoPlugin), post));
+                    return true;
+                }
+            }
+            catch (Exception e) { Logger.LogWarning($"{method}: {otherwise}: " + e); }
+            return false;
+        }
+
+        static void StoryPrefix() => story = !held;
+        static void StoryPostfix() => story = false;
+
+        // The game goes through the lines, which are Tuple<JournalEntry, string>, once. It gets a list of its own kind with the Korean ones.
+        static void JournalPostfix(ref object __result)
+        {
+            if (!story) return;
+            try
+            {
+                var korean = (System.Collections.IList)AccessTools.Constructor(__result.GetType()).Invoke(new object[0]);
+                foreach (var line in (System.Collections.IEnumerable)__result)
+                {
+                    var type = line.GetType();
+                    var en = AccessTools.Property(type, "Item2").GetValue(line, null) as string; var ko = Quiet(en);
+                    korean.Add(ko == en ? line : AccessTools.Constructor(type, new[] { journalEntry, typeof(string) })
+                        .Invoke(new[] { AccessTools.Property(type, "Item1").GetValue(line, null), T.SpellIcons(ko) }));
+                }
+                __result = korean;
+            }
+            catch (Exception e)
+            {
+                if (labelErrors++ < 5) Log?.LogWarning("story: " + e);
+            }
+        }
+
+        static readonly Regex TurnHead = new Regex("^# Turn \\d+", RegexOptions.Multiline | RegexOptions.CultureInvariant);
+        static void ShareTextPrefix(ref string text)
+        {
+            if (!story || text == null) return;
+            try { text = TurnHead.Replace(text, m => Quiet(m.Value)); }
+            catch (Exception e)
+            {
+                if (labelErrors++ < 5) Log?.LogWarning("story: " + e);
+            }
+        }
+
+        static void ScreenshotPrefix(ref string text)
+        {
+            if (held) return;
+            try { text = Quiet(text); }
+            catch (Exception e)
+            {
+                if (labelErrors++ < 5) Log?.LogWarning("screenshot text: " + e);
+            }
+        }
+
+        static void InvitePostfix()
+        {
+            if (held) return;
+            try { clipboard.SetValue(null, Quiet(clipboard.GetValue(null, null) as string), null); }
+            catch (Exception e)
+            {
+                if (labelErrors++ < 5) Log?.LogWarning("invitation: " + e);
+            }
+        }
+
+        // ---------------- the status outside the game ----------------
+        // The game tells Discord what the player is doing (DiscordHelper). It writes the same on the timeline of Steam's game recording, and marks
+        // what happens in a game there (TimelineHelper). That stays to be seen, so the key for the original text does not count here.
+        const int DiscordRoom = 127;   // bytes of UTF-8: Discord's library keeps each text in 128, with a zero at the end
+        void TranslateStatus(Harmony harmony)
+        {
+            const string timeline = "Handelabra.TimelineHelper", english = "the timeline of Steam's game recording stays in English";
+            Patch(harmony, "DiscordManager", "MainAssembly", "UpdatePresence", "the status on Discord stays in English", pre: nameof(DiscordPrefix));
+            Patch(harmony, timeline, "MainAssembly", "SetDescription", english, pre: nameof(TimelinePrefix));
+            Patch(harmony, timeline, "MainAssembly", "AddEvent", english, pre: nameof(TimelineEventPrefix));
+        }
+
+        // the two lines, and what the pictures say when the mouse is on them
+        static void DiscordPrefix(ref string details, ref string state, ref string largeImageText, ref string smallImageText)
+        {
+            details = Status(details, DiscordRoom); state = Status(state, DiscordRoom);
+            largeImageText = Status(largeImageText, DiscordRoom); smallImageText = Status(smallImageText, DiscordRoom);
+        }
+        static void TimelinePrefix(ref string description) => description = Status(description, int.MaxValue);
+        static void TimelineEventPrefix(ref string title, ref string description) { title = Status(title, int.MaxValue); description = Status(description, int.MaxValue); }
+
+        static string Status(string text, int bytes)
+        {
+            var onMiss = T.OnMiss; T.OnMiss = null;
+            try { return T.TranslateStatus(text, bytes); }
+            catch (Exception e)
+            {
+                if (labelErrors++ < 5) Log?.LogWarning("status: " + e);
+                return text;
+            }
+            finally { T.OnMiss = onMiss; }
         }
 
         // The East board of the thematic map gets a short name of its own. The runtime file has a line for it ('동').

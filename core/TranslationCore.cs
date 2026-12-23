@@ -70,6 +70,7 @@ namespace SpiritIslandKo
         internal Regex Rx; internal List<string> GroupSlots; internal string Anchor; internal int LiteralLength;
         public bool StrictOnly;   // only in the first pass (free slots must hold a name or a translatable text)
         public bool MultiLine;    // its English has a line break (otherwise a free slot may not take one in the first pass)
+        public bool Status;       // 'status' flag: for TranslateStatus alone
         public bool ForceMultiLine;   // 'multi' flag: a one-line pattern whose free slot takes a whole multi-line title ('x⟦N⟧: ⟦$text⟧')
     }
 
@@ -83,6 +84,8 @@ namespace SpiritIslandKo
         readonly Dictionary<string, SlotMeta> globalSlots = new Dictionary<string, SlotMeta>();
         readonly Dictionary<string, string> names = new Dictionary<string, string>();   // card / spirit / board titles
         readonly Dictionary<string, string> tokenReading = new Dictionary<string, string>(); // {Dahan} -> 다한
+        readonly Dictionary<string, string> tokenWord = new Dictionary<string, string>();    // an icon's word where text has no icons, if it is not the reading: {Slow} -> 느린
+        readonly List<string> pieceWords = new List<string>();   // CNT: pieces that have a name instead of an icon (도둑)
         readonly Dictionary<string, KeyValuePair<string, string>> achievements = new Dictionary<string, KeyValuePair<string, string>>();   // id -> title, description
         readonly List<Template> templates = new List<Template>();
         readonly Dictionary<string, string> cache = new Dictionary<string, string>();
@@ -121,15 +124,17 @@ namespace SpiritIslandKo
                         break;
                     case "NAME": names[f[1]] = f[2]; break;
                     case "G": globalSlots[f[1]] = new SlotMeta { Kind = f[2], Sep = f[3], Elem = new Pattern(f[4]), ElemKo = f.Length > 5 ? new Pattern(f[5]) : null, SepKo = f.Length > 6 ? f[6] : null }; break;
-                    case "TOK": tokenReading[f[1]] = f[2]; break;
+                    case "TOK": tokenReading[f[1]] = f[2]; if (f.Length > 3) tokenWord[f[1]] = f[3]; break;
+                    case "CNT": pieceWords.Add(f[1]); break;
+                    case "SHORT": shortNames[f[1]] = f[2]; break;
                     case "ACH": achievements[f[1]] = new KeyValuePair<string, string>(f[2], f[3]); break;
                     case "D": curDomain = new Domain { Name = f[1] }; globals[f[1]] = curDomain; curT = null; break;
                     case "DF": curDomain = new Domain { Name = f[1], Free = true }; globals[f[1]] = curDomain; curT = null; break;
                     case "A": curDomain.Alts.Add(new Alt { En = new Pattern(f[1]), Ko = new Pattern(f[2]) }); break;
                     case "T":
                         {
-                            var flags = f.Length > 2 ? f[2].Split(',') : new string[0];   // 'strict', 'multi'
-                            curT = new Template { Id = f[1], StrictOnly = flags.Contains("strict"), ForceMultiLine = flags.Contains("multi") };
+                            var flags = f.Length > 2 ? f[2].Split(',') : new string[0];   // 'strict', 'multi', 'status'
+                            curT = new Template { Id = f[1], StrictOnly = flags.Contains("strict"), ForceMultiLine = flags.Contains("multi"), Status = flags.Contains("status") };
                             templates.Add(curT); curDomain = null; break;
                         }
                     case "E": curT.En = new Pattern(f[1]); curT.MultiLine = curT.ForceMultiLine || f[1].IndexOf('\n') >= 0; break;
@@ -147,7 +152,7 @@ namespace SpiritIslandKo
                 noBullets[kv.Key.Replace("{Bullet}", "").Replace("{EndBullet}", "")] = kv.Value.Replace("{Bullet}", "").Replace("{EndBullet}", "");
             foreach (var t in templates.Where(t => t.Rx == null && t.Ko != null))
             {
-                if (!t.En.HasSlots) { exact[t.En.Source] = t.Ko.Source; continue; }
+                if (!t.En.HasSlots) { (t.Status ? statusExact : exact)[t.En.Source] = t.Ko.Source; continue; }
                 t.GroupSlots = new List<string>();
                 t.Rx = new Regex("^" + RegexFor(t.En, t, t.GroupSlots) + "\\z", RegexOptions.Singleline | RegexOptions.CultureInvariant);   // \z: "$" would also match before a final '\n' and drop it
                 var lits = t.En.Parts.Where(p => p.Lit != null).Select(p => p.Lit).ToList();
@@ -159,7 +164,7 @@ namespace SpiritIslandKo
             // text keep the order of the runtime file (a stable sort: List.Sort is not, and its order for ties can
             // differ between .NET and the game's Mono)
             var sorted = templates.Select((t, i) => new { t, i }).OrderByDescending(x => x.t.LiteralLength).ThenBy(x => x.i).Select(x => x.t).ToList();
-            templates.Clear(); templates.AddRange(sorted);
+            templates.Clear(); templates.AddRange(sorted.Where(t => !t.Status)); statusTemplates.AddRange(sorted.Where(t => t.Status));
         }
 
         // ---------------- regex construction ----------------
@@ -175,6 +180,7 @@ namespace SpiritIslandKo
             if (globalSlots.TryGetValue(slot, out m)) return m;
             if (slot == "N") return new SlotMeta { Kind = "number" };
             if (slot.StartsWith("free:", StringComparison.Ordinal)) return new SlotMeta { Kind = "free" };
+            if (slot.StartsWith("known:", StringComparison.Ordinal)) return new SlotMeta { Kind = "known" };
             if (slot.StartsWith("List<", StringComparison.Ordinal)) return new SlotMeta { Kind = "list", Sep = ", ", Elem = new Pattern("⟦" + slot.Substring(5, slot.Length - 6) + "⟧") };
             var fd = FindDomain(slot, scope);
             if (fd != null) return new SlotMeta { Kind = fd.Free ? "free" : "domain" };
@@ -522,13 +528,13 @@ namespace SpiritIslandKo
         // the template that translated a text (for tests); null for exact strings and misses
         public string WinnerOf(string text) => winner.TryGetValue(text, out var id) ? id : null;
 
-        string MatchTemplates(string text, bool strict)
+        string MatchTemplates(string text, bool strict, List<Template> among = null)
         {
             var saved = strictFree; strictFree = strict;
             var savedSplits = splitsLeft;
             try
             {
-                foreach (var t in templates)
+                foreach (var t in among ?? templates)
                 {
                     if (!strict && t.StrictOnly) continue;
                     if (t.Anchor.Length > 0 && text.IndexOf(t.Anchor, StringComparison.Ordinal) < 0) continue;
@@ -582,6 +588,115 @@ namespace SpiritIslandKo
         {
             ko = Translate(text);
             return !ReferenceEquals(ko, text) && ko != text;
+        }
+
+        // ---------------- the status outside the game ----------------
+        // The game tells Discord, and Steam's recording of the game, what the player is doing: 'In Game: England 3 / Blitz',
+        // 'Solo, Stage II, Terror I ', 'River Surges in Sunlight (Haven)*, Thunderspeaker' ('*': a Spirit of this player). Such a
+        // text is a row of known pieces with separators between them. Its own words are the 'status' lines of the runtime file;
+        // nothing else uses those, so they change no text on the screen.
+        readonly Dictionary<string, string> statusExact = new Dictionary<string, string>();
+        readonly List<Template> statusTemplates = new List<Template>();
+        readonly Dictionary<string, string> shortNames = new Dictionary<string, string>();   // a Spirit's title or short title -> its short name in Korean
+        static readonly string[] StatusSeparators = { ": ", " - ", " versus ", " / ", ", and ", ", ", " and " }, StatusSeparatorsKo = { ": ", " - ", " vs ", " / ", ", ", ", ", ", " };
+        readonly Dictionary<string, string> statusSeen = new Dictionary<string, string>();   // the parts of the text in hand looked at so far: a text with many separators splits in very many ways
+        public string TranslateStatus(string text)
+        {
+            var s = text == null ? "" : text.Trim(); statusSeen.Clear();
+            return s.Length == 0 ? text : StatusRow(s, true) ?? StatusRow(s, false) ?? s;
+        }
+
+        // bytes: the room for the text in UTF-8. If the names of a game's Spirits do not fit, they get shorter (the game does
+        // the same with its English); any other text is cut.
+        public string TranslateStatus(string text, int bytes)
+        {
+            var ko = TranslateStatus(text);
+            if (string.IsNullOrEmpty(ko) || Bytes(ko) <= bytes) return ko;
+            var spirits = text.Trim().Split(new[] { ", " }, StringSplitOptions.None);
+            foreach (var aspects in new[] { true, false })
+            {
+                var row = spirits.Select(s => ShortSpirit(s, aspects)).ToList();
+                if (row.Any(name => name == null)) break;
+                ko = string.Join(", ", row);
+                if (Bytes(ko) <= bytes) return ko;
+            }
+            int end = ko.Length;
+            while (end > 0 && Bytes(ko.Substring(0, end)) + 3 > bytes) end--;
+            return ko.Substring(0, end).TrimEnd(' ', ',') + "…";
+        }
+        static int Bytes(string s) => s.Sum(c => c < 0x80 ? 1 : c < 0x800 ? 2 : 3);
+
+        // 'Lightning's Swift Strike (Wind)*' -> '번개 (바람)*'; null: no Spirit
+        string ShortSpirit(string s, bool aspects)
+        {
+            var mine = s.EndsWith("*", StringComparison.Ordinal) ? "*" : ""; s = s.Substring(0, s.Length - mine.Length);
+            int at = s.EndsWith(")", StringComparison.Ordinal) ? s.LastIndexOf('(') : -1;
+            var title = at > 1 ? s.Substring(0, at - 1) : s;
+            if (!shortNames.TryGetValue(title, out var name)) return null;
+            var aspect = at > 1 && aspects ? StatusPiece(s) : null;   // behind the full name
+            return name + (aspect == null ? "" : aspect.Substring(aspect.LastIndexOf('(') - 1)) + mine;
+        }
+
+        // whole: null unless every piece is known; otherwise what is not known stays as it is, null if nothing is known
+        string StatusRow(string s, bool whole)
+        {
+            var key = (whole ? "+" : "-") + s;
+            if (statusSeen.TryGetValue(key, out var ko)) return ko;
+            ko = StatusPiece(s);
+            for (int i = 0; ko == null && i < StatusSeparators.Length; i++)
+            {
+                var sep = StatusSeparators[i];
+                for (int at = s.IndexOf(sep, StringComparison.Ordinal); ko == null && at > 0; at = s.IndexOf(sep, at + 1, StringComparison.Ordinal))
+                {
+                    string left = s.Substring(0, at), right = s.Substring(at + sep.Length), koLeft = StatusRow(left, whole);
+                    var koRight = koLeft == null && whole ? null : StatusRow(right, whole);
+                    if (whole ? koRight != null : koLeft != null || koRight != null) ko = (koLeft ?? left) + StatusSeparatorsKo[i] + (koRight ?? right);
+                }
+            }
+            return statusSeen[key] = ko;
+        }
+
+        string StatusPiece(string s)
+        {
+            if (s.EndsWith("*", StringComparison.Ordinal)) { var spirit = StatusPiece(s.Substring(0, s.Length - 1)); return spirit == null ? null : spirit + "*"; }
+            if (statusExact.TryGetValue(s, out var ko) || names.TryGetValue(s, out ko)) return ko;
+            return Known(s) ?? MatchTemplates(s, true, statusTemplates);
+        }
+
+        // ---------------- icons as words ----------------
+        // The story of a game is copied to the clipboard without icons: the game takes the braces off '{Explorer}', which
+        // leaves the icon's English name. SpellIcons puts its Korean word there. The number of a piece goes behind the word, and
+        // the particle after it follows the number: '1 {Town}을' -> '마을 1개를'. Fear is an amount, like Energy and
+        // Damage: '2 {Fear}를' -> '2 공포를'.
+        static readonly Regex Icon = new Regex("\\{[^{}/]+\\}", RegexOptions.CultureInvariant);
+        Regex counted;
+        public string SpellIcons(string ko)
+        {
+            if (string.IsNullOrEmpty(ko)) return ko;
+            if (counted == null)
+            {
+                var piece = "(?:" + Icon + string.Join("", pieceWords.OrderByDescending(w => w.Length).Select(w => "|" + Regex.Escape(w))) + ")";
+                counted = new Regex("(?<![\\w#+~/-])(?<n>\\d+(?:~\\d+)?) (?<w>" + piece + "(?:/" + piece + ")*)(?<t>(?:</[^<>]*>)*)(?<p>으로|이나|이라|이랑|이면|[이을은과](?![가-힣]))?", RegexOptions.CultureInvariant);
+            }
+            ko = counted.Replace(ko, m =>
+            {
+                var words = m.Groups["w"].Value;
+                foreach (Match i in Icon.Matches(words)) if (i.Value == "{Fear}" || Word(i.Value) == null) return m.Value;
+                return words + " " + m.Groups["n"].Value + "개" + m.Groups["t"].Value + AfterCount(m.Groups["p"].Value);
+            });
+            return Icon.Replace(ko, m => Word(m.Value) ?? m.Value);
+        }
+        string Word(string icon) => tokenWord.TryGetValue(icon, out var w) || tokenReading.TryGetValue(icon, out w) ? w : null;
+        static string AfterCount(string particle)
+        {
+            switch (particle)
+            {
+                case "이": return "가";
+                case "을": return "를";
+                case "은": return "는";
+                case "과": return "와";
+                default: return particle.Length > 1 ? particle.Substring(1) : "";   // 으로, 이나, 이라, 이랑, 이면
+            }
         }
 
         // Tails. Korean often needs a piece of a slot's text somewhere else in the sentence than the slot itself
@@ -732,6 +847,7 @@ namespace SpiritIslandKo
                     }
                     return null;
                 }
+                case "known": return names.TryGetValue(value, out var known) ? known : Known(value);   // a name or a line of its own, no part of one
                 default:
                     if (names.TryGetValue(value, out var n)) return n;
                     // first pass: a one-line template whose free slot took a line break swallowed the next line
@@ -839,7 +955,7 @@ namespace SpiritIslandKo
     public static class Particles
     {
         static readonly Regex Marker = new Regex("\\{(을/를|이/가|은/는|과/와|으로/로|이나/나|이라/라|이랑/랑|아/야|이면/면)\\}");
-        static readonly Regex TrailingTags = new Regex("(?:</?[a-zA-Z][^>]*>|\\s)+$");
+        static readonly Regex TrailingTags = new Regex("(?:</?[a-zA-Z][^>]*>|\\{BR\\}|\\s)+$");
 
         public static string Resolve(string s, Dictionary<string, string> tokenReading)
         {
