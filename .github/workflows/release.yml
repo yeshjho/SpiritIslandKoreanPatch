@@ -1,0 +1,22 @@
+# Makes a release out of dist/ whenever dist/version.txt changes: tag v<version>, the two files, and the notes from version.txt.
+# A version number can be used only once: for a second try raise the number.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: ['dist/version.txt']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          git clone --depth 1 "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" repo
+          cd repo/dist
+          version=$(sed -n 's/^version: *//p' version.txt)
+          test "$(sed -n 's/^sha256: *//p' version.txt)" = "$(sha256sum SpiritIslandKo.zip | cut -d ' ' -f 1)"
+          sed '1,/^$/d' version.txt > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" SpiritIslandKo.zip version.txt --repo "$GITHUB_REPOSITORY" --target main --title "$version" --notes-file "$RUNNER_TEMP/notes.md"
