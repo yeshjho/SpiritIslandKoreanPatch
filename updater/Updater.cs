@@ -5,7 +5,8 @@
 // The updater is a DLL of its own: deleting it turns the updates off and leaves the patch as it is.
 //
 // A release has two files with fixed names (tools/release.sh makes them):
-//   version.txt         'version: 1.2.0', 'sha256: ...' (of the zip), an empty line, then what has changed, in Korean
+//   version.txt         'version: 1.2.0', 'sha256: ...' (of the zip), what earlier versions have changed, line by line ('1.1.9: - ...'),
+//                       an empty line, then what this one has changed, in Korean. Up to 1.1.0 the updater shows only this last part.
 //   SpiritIslandKo.zip  what players download by hand. The updater takes the folder that holds SpiritIslandKo.dll, the folders of the
 //                       other plugins in the zip (font, word wrap, menu) as far as the player still has them, wherever the player
 //                       has put all these folders, and itself if there is a new SpiritIslandKoUpdater.dll; the rest is left out.
@@ -62,10 +63,13 @@ namespace SpiritIslandKoUpdater
             }
         }
 
-        static string Question(Version now, Release release) =>
-            $"한글 패치 새 버전이 나왔습니다.\n\n지금 버전: {now}\n새 버전: {release.Version}\n\n"
-            + (release.Notes == "" ? "" : $"바뀐 점\n{release.Notes}\n\n")
-            + "지금 업데이트할까요?\n'아니요'를 누르면 지금 버전으로 게임을 시작하고, 다음에 켤 때 다시 물어봅니다.";
+        static string Question(Version now, Release release)
+        {
+            string changes = release.ChangesSince(now);
+            return $"한글 패치 새 버전이 나왔습니다.\n\n지금 버전: {now}\n새 버전: {release.Version}\n\n"
+                + (changes == "" ? "" : $"바뀐 점\n{changes}\n\n")
+                + "지금 업데이트할까요?\n'아니요'를 누르면 지금 버전으로 게임을 시작하고, 다음에 켤 때 다시 물어봅니다.";
+        }
 
         // Runs the work on a thread of its own and gives up waiting after a while: a bad connection must not keep the game from starting.
         static byte[] InTime(int milliseconds, Func<byte[]> work)
@@ -82,7 +86,10 @@ namespace SpiritIslandKoUpdater
     // version.txt of a release
     sealed class Release
     {
-        public Version Version; public string Sha256 = "", Notes = "";
+        const int Room = 25, Row = 45;   // a message box cannot scroll: the rows there are for the changes, and the letters that surely fit in one
+
+        public Version Version; public string Sha256 = "";
+        readonly List<KeyValuePair<Version, string>> changes = new List<KeyValuePair<Version, string>>();   // line by line, with the version that has made it
 
         public static Release Parse(byte[] file)
         {
@@ -96,11 +103,39 @@ namespace SpiritIslandKoUpdater
                 string name = lines[i].Substring(0, colon).Trim(), value = lines[i].Substring(colon + 1).Trim();
                 if (name == "version") release.Version = new Version(value);
                 else if (name == "sha256") release.Sha256 = value.ToLowerInvariant();
+                else if (IsNumber(name)) release.changes.Add(new KeyValuePair<Version, string>(new Version(name), value));
             }
             if (release.Version == null || release.Sha256.Length != 64) throw new InvalidDataException("version.txt of the release is not complete");
-            var notes = string.Join("\n", lines.Skip(i).ToArray()).Trim().Split('\n');
-            release.Notes = string.Join("\n", notes.Take(15).ToArray()) + (notes.Length > 15 ? "\n…" : "");   // a message box cannot scroll
+            string notes = string.Join("\n", lines.Skip(i).ToArray()).Trim();
+            if (notes != "") release.changes.AddRange(notes.Split('\n').Select(line => new KeyValuePair<Version, string>(release.Version, line)));
             return release;
+        }
+
+        static bool IsNumber(string name)   // 1.2.0
+        {
+            var parts = name.Split('.');
+            return parts.Length == 3 && parts.All(p => p != "" && p.All(c => c >= '0' && c <= '9'));
+        }
+
+        // What the player gets with this release: the changes of every version after the installed one, the newest version first, each
+        // under its number if there are several.
+        public string ChangesSince(Version installed)
+        {
+            var news = changes.Where(c => c.Key > installed).OrderByDescending(c => c.Key).ToList();   // the lines of one version keep their order
+            bool several = news.Count > 0 && news[0].Key != news[news.Count - 1].Key;
+            var lines = new List<string>();
+            for (int i = 0; i < news.Count; i++)
+            {
+                if (several && (i == 0 || news[i].Key != news[i - 1].Key))
+                {
+                    if (i > 0) lines.Add("");
+                    lines.Add($"[{news[i].Key}]");
+                }
+                lines.Add(news[i].Value);
+            }
+            int shown = 0;
+            for (int room = Room; shown < lines.Count && (room -= 1 + lines[shown].Length / Row) >= 0;) shown++;
+            return string.Join("\n", lines.Take(shown).ToArray()) + (shown < lines.Count ? "\n…" : "");
         }
     }
 
