@@ -400,6 +400,19 @@ namespace SpiritIslandKo
             }
         }
 
+        // a heading in front of a text of several lines ('<b>Event:</b> Click a piece to assign damage\n(3 damage remaining).'):
+        // its lines are no texts of their own, so what follows the heading is looked up as a whole; null: not known
+        string Headed(string text)
+        {
+            var m = Heading.Match(text);
+            if (!m.Success) return null;
+            string rest = m.Groups["r"].Value; int sp = 0;
+            while (sp < rest.Length && char.IsWhiteSpace(rest[sp])) sp++;
+            if (rest.IndexOf('\n', sp) < 0) return null;
+            string title = Known(m.Groups["t"].Value), ko = title == null ? null : TranslateWhole(rest.Substring(sp), false);
+            return ko == null ? null : m.Groups["p"].Value + title + m.Groups["s"].Value + rest.Substring(0, sp) + ko;
+        }
+
         // Korean of a text that is one line or name of the runtime file, also when the label shows it in capitals
         string Known(string s)
         {
@@ -470,7 +483,7 @@ namespace SpiritIslandKo
             try
             {
                 bool multi = text.IndexOf('\n') >= 0;
-                result = multi ? TranslateWhole(text, false) ?? NoBullets(text) : TranslateLine(text);
+                result = multi ? TranslateWhole(text, false) ?? NoBullets(text) ?? Headed(text) : TranslateLine(text);
                 if (result == null && multi)
                 {
                     // text built line by line (AppendLine / ToRecursiveString(NewLine)): translate each line.
