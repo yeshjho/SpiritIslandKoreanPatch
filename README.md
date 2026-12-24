@@ -2,15 +2,28 @@
 
 # 정령섬 한글 패치
 
-Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드입니다. 게임 파일은 고치지 않고, 글이 화면에 뜨는 순간에 한국어로 바꿉니다.
+Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드입니다. 게임 파일은 고치지 않고, 글이 화면에 뜨는 순간에 한국어로 바꿉니다. 윈도우에서 쓸 수 있고, 맥에서도 시험판으로 쓸 수 있습니다.
 
-## 설치
+## 윈도우에 설치
 
 1. [BepInEx 5](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.5)의 `BepInEx_win_x64_5.4.23.5.zip`을 받아 게임 폴더에 풉니다.
 2. [최신 릴리스](../../releases/latest)에서 `SpiritIslandKo.zip`을 받아 역시 게임 폴더에 풉니다. `BepInEx` 폴더를 합칠지 물으면 합칩니다.
 3. 게임을 켭니다.
 
 게임 폴더는 Steam 라이브러리에서 게임을 마우스 오른쪽 버튼으로 누르고 '관리', '로컬 파일 보기'를 차례로 고르면 열립니다.
+
+## 맥에 설치 (시험판)
+
+1. '터미널' 앱을 열고 아래 한 줄을 붙여 넣은 다음 Enter 키를 누릅니다. Steam에 설치된 게임을 찾아서 BepInEx와 한글 패치를 넣어 줍니다.
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/yeshjho/SpiritIslandKoreanPatch/main/install_mac.sh | bash
+   ```
+
+2. Steam 라이브러리에서 게임을 마우스 오른쪽 버튼으로 누르고 '속성'을 고른 다음, '일반'의 '시작 옵션' 칸에 Command+V로 붙여 넣습니다. 넣을 글은 1번이 이미 복사해 두었고, 터미널에도 나와 있습니다.
+3. 게임을 켭니다. 시작 옵션을 지우면 한글 패치 없이 원래대로 켜집니다.
+
+만드는 사람에게 맥이 없어서 정령섬으로는 아직 시험해 보지 못했습니다. 다른 유니티 앱으로만 확인했습니다. 되는지 안 되는지 [Issues](../../issues)에 알려 주시면 큰 도움이 됩니다.
 
 ## 들어 있는 것
 
@@ -27,7 +40,7 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 ## 영어 원문 보기
 
-왼쪽 Alt 키를 누르고 있는 동안 영어 원문이 나옵니다. 키는 `BepInEx\config\yeshjho.spiritisland.ko.cfg`에서 바꿀 수 있습니다.
+왼쪽 Alt 키 (맥에서는 왼쪽 Option 키)를 누르고 있는 동안 영어 원문이 나옵니다. 키는 `BepInEx\config\yeshjho.spiritisland.ko.cfg`에서 바꿀 수 있습니다.
 
 ## 업데이트
 
@@ -40,7 +53,7 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 ## 지우기
 
-`BepInEx\plugins`에서 위의 폴더 네 개를, `BepInEx\patchers`에서 `SpiritIslandKoUpdater.dll`을 지웁니다.
+`BepInEx\plugins`에서 위의 폴더 네 개를, `BepInEx\patchers`에서 `SpiritIslandKoUpdater.dll`을 지웁니다. 맥에서는 Steam의 '시작 옵션'에 넣은 글도 지웁니다.
 
 ## 문제 신고
 

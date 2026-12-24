@@ -49,9 +49,9 @@ namespace SpiritIslandKoUpdater
                 {
                     Plugins = Paths.PluginPath,
                     Patchers = Paths.PatcherPluginPath,
-                    Look = name => InTime(5000, () => Windows.Download(from + name, 64 << 10, 3000, 5000)),
-                    Fetch = name => Windows.Download(from + name, 100 << 20, 15000, 300000),
-                    Agree = (now, release) => !ask.Value || (agreed = Windows.Ask(Title, Question(now, release))),
+                    Look = name => InTime(5000, () => Download(from + name, 64 << 10, 3000, 5000)),
+                    Fetch = name => Download(from + name, 100 << 20, 15000, 300000),
+                    Agree = (now, release) => !ask.Value || (agreed = Ask(Question(now, release))),
                     Log = text => log.LogInfo(text),
                 }.Run();
             }
@@ -59,9 +59,14 @@ namespace SpiritIslandKoUpdater
             {
                 log.LogWarning("no update: " + e.Message);
                 log.LogDebug(e);
-                if (agreed) Windows.Tell(Title, $"업데이트하지 못했습니다. 지금 버전으로 게임을 시작합니다.\n\n까닭은 BepInEx 폴더의 LogOutput.log에 적어 두었습니다.\n({e.Message})");
+                if (agreed) Tell($"업데이트하지 못했습니다. 지금 버전으로 게임을 시작합니다.\n\n까닭은 BepInEx 폴더의 LogOutput.log에 적어 두었습니다.\n({e.Message})");
             }
         }
+
+        // what differs between Windows (also that of Proton) and a Mac
+        static byte[] Download(string address, int maxSize, int wait, int most) => Mac.Here ? Mac.Download(address, maxSize, wait, most) : Windows.Download(address, maxSize, wait, most);
+        static bool Ask(string text) => Mac.Here ? Mac.Ask(Title, text) : Windows.Ask(Title, text);
+        static void Tell(string text) { if (Mac.Here) Mac.Tell(Title, text); else Windows.Tell(Title, text); }
 
         static string Question(Version now, Release release)
         {
@@ -178,9 +183,16 @@ namespace SpiritIslandKoUpdater
             // Windows lets a DLL in use be renamed, so the updater can make room for its successor, which runs from the next start on.
             string self = Files(Patchers, UpdaterFile).FirstOrDefault();
             if (updater == null || self == null || Same(self, updater)) return;
-            try { Exchange(new List<KeyValuePair<string, byte[]>> { new KeyValuePair<string, byte[]>(self, updater) }); Log("the updater has a new version, too"); }
+            try
+            {
+                if (NumberOf(File.ReadAllBytes(self)) > NumberOf(updater)) { Log("the updater here is newer than the one that came along"); return; }
+                Exchange(new List<KeyValuePair<string, byte[]>> { new KeyValuePair<string, byte[]>(self, updater) });
+                Log("the updater has a new version, too");
+            }
             catch (Exception e) { Log("the updater itself stays as it is: " + e.Message); }
         }
+
+        static Version NumberOf(byte[] dll) { using (var assembly = AssemblyDefinition.ReadAssembly(new MemoryStream(dll))) return assembly.Name.Version; }
 
         // Where the files of the zip go: the patch to the folder its DLL lies in now, and so do the plugins that come with it. One that the
         // player has deleted stays away, and one that is newer here stays as it is. Files that are the same already are left out; the

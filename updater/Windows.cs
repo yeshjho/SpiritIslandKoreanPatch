@@ -1,6 +1,6 @@
 // The two things the updater asks of Windows itself: files over HTTPS (WinHTTP) and a question (message box). Unity's own HTTPS
-// needs parts of the engine that are not running yet when BepInEx starts the updater. On other systems these DLLs are missing;
-// the updater then writes that to the log and does nothing.
+// needs parts of the engine that are not running yet when BepInEx starts the updater. For a Mac see Mac.cs. On other systems these
+// DLLs are missing; the updater then writes that to the log and does nothing.
 // Only C# 5 here, so that the compiler inside Windows can build this file by itself (tools/verify/updater/wintest.ps1).
 using System;
 using System.Diagnostics;

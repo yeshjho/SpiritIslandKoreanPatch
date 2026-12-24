@@ -42,7 +42,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.8")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.9")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
