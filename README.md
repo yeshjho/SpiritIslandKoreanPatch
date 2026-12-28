@@ -27,14 +27,13 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 ## 들어 있는 것
 
-`BepInEx\plugins` 폴더에 네 가지가 들어갑니다.
+`BepInEx\plugins` 폴더에 세 가지가 들어갑니다.
 
 | 폴더 | 하는 일 |
 | --- | --- |
 | `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. |
 | `YeshjhoKoreanFontReplacerPlugin` | 게임의 글꼴을 한글 글꼴로 바꿉니다. |
 | `YeshjhoKoreanWordWrapPlugin` | 낱말 중간에서 줄이 바뀌지 않게 합니다. |
-| `YeshjhoMainMenuAnimationSkipPlugin` | 메인 메뉴의 시작 애니메이션을 건너뜁니다. 애니메이션을 보고 싶으면 이 폴더를 지우면 됩니다. |
 
 `BepInEx\patchers`에는 새 버전을 확인하는 `SpiritIslandKoUpdater.dll`이 들어갑니다.
 
@@ -44,16 +43,16 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 ## 업데이트
 
-게임을 켤 때 이 저장소에 새 버전이 있는지 한 번 확인하고, 있으면 그동안 바뀐 점을 보여 주면서 업데이트할지 물어봅니다. '예'를 누르면 새 버전으로 바뀐 채 게임이 시작됩니다.
+게임을 켤 때 새 버전이 있는지 한 번 확인하고, 있으면 그동안 바뀐 점을 보여 주면서 업데이트할지 물어봅니다. [정령섬 플러그인](https://github.com/yeshjho/SpiritIslandPlugins)에 새로 나온 플러그인이 있으면 그것도 설치할지 플러그인마다 한 번 물어봅니다. 고른 것만 설치되고 게임이 시작됩니다.
 
 - 지운 플러그인은 업데이트해도 다시 생기지 않습니다.
-- 묻지 않고 바로 업데이트하려면 `BepInEx\config\yeshjho.spiritisland.ko.updater.cfg`에서 `Ask = false`로 바꿉니다.
-- 자동 업데이트를 끄려면 `BepInEx\patchers\SpiritIslandKoUpdater.dll`을 지웁니다. 한글 패치는 그대로 작동합니다.
-- 업데이터는 이 저장소의 최신 릴리스 파일을 내려받기만 합니다. 컴퓨터나 게임의 정보는 보내지 않습니다.
+- 묻지 않고 바로 업데이트하려면 `BepInEx\config\yeshjho.spiritisland.ko.updater.cfg`에서 `Ask = false`로 바꿉니다. 새로 나온 플러그인은 그래도 물어봅니다. 그것도 원하지 않으면 `Skip`에 그 플러그인의 id를 적습니다.
+- 자동 업데이트를 끄려면 `BepInEx\patchers\SpiritIslandKoUpdater.dll`을 지웁니다. 한글 패치와 다른 플러그인은 그대로 작동합니다.
+- 업데이터는 GitHub에 있는 파일을 내려받기만 합니다. 컴퓨터나 게임의 정보는 보내지 않습니다.
 
 ## 지우기
 
-`BepInEx\plugins`에서 위의 폴더 네 개를, `BepInEx\patchers`에서 `SpiritIslandKoUpdater.dll`을 지웁니다. 맥에서는 Steam의 '시작 옵션'에 넣은 글도 지웁니다.
+`BepInEx\plugins`에서 위의 폴더 세 개를, `BepInEx\patchers`에서 `SpiritIslandKoUpdater.dll`을 지웁니다. 맥에서는 Steam의 '시작 옵션'에 넣은 글도 지웁니다.
 
 ## 문제 신고
 

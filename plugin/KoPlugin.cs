@@ -28,11 +28,14 @@
 //    See TranslateShared.
 //  - What the game tells Discord (DiscordManager.UpdatePresence: 'In Game: England 2', 'Turn 3 Spirit Phase') and the timeline
 //    of Steam's game recording (TimelineHelper.SetDescription, AddEvent). See TranslateStatus.
+//  - Lists of spirits and cards (the card library, the new-game screen, piles opened during a game, the statistics) are in the
+//    order of the Korean titles instead of the English ones. See SortLists.
 //  - EventSystem.Update (postfix): what has to run in every frame. The plugin's own Start and Update cannot be relied on:
 //    a game may remove the object that BepInEx puts its plugins on before the first frame, and only the patches go on.
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Configuration;
@@ -42,7 +45,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.9")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.10")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -138,6 +141,7 @@ namespace SpiritIslandKo
             }
             NameEastBoard(harmony);   // needs the label patches: the new-game screen shows the name on a label
             BreakBoardNames(harmony);
+            SortLists(harmony);
             originalKey = key;        // from here on Frame looks at the key
             if (key.Value != KeyCode.None) Logger.LogInfo($"Hold {key.Value} to see the original English");
         }
@@ -761,5 +765,269 @@ namespace SpiritIslandKo
                 if (labelErrors++ < 5) Log?.LogWarning("board name: " + e);
             }
         }
+
+        // ---------------- lists in the order of their names ----------------
+        // The game puts spirits and cards in the order of their English titles. These lists get the order of the Korean ones before
+        // anything is shown, so that a click and the arrows of the full-size view still open what they should:
+        //  - The card library, CardBrowserViewController. ShowCards (prefix): all cards of a tab. ShowPage (prefix): the pages, one for
+        //    each spirit. ShowSpiritsForIndex (transpiler): the page with all spirits. A click on the third one opens the page of the
+        //    third spirit, so they are taken from the pages.
+        //  - NewGameSpiritContainer.Sort (prefix, finalizer): the spirits to choose from. Whatever they are sorted by, the game settles
+        //    the rest by their order in GameConstants.AvailableSpirits, and that is the Korean one while Sort runs.
+        //  - _optionIdentifiers of NewGameAdversarySelector and NewGameScenarioSelector (postfix): the two drop-down lists of the same
+        //    screen. The game takes what was chosen by its number from the same list.
+        //  - LocationView.SortCards (postfix): a pile that is opened during a game, and the cards to choose from when a Spirit gains one.
+        //  - StatisticsPanel.AddStatRows (prefix, finalizer): the table of statistics in the main menu. It has a row for each spirit, aspect,
+        //    adversary and scenario in the lists of GameConstants, and those have the Korean order while the table is filled.
+        const string View = "Handelabra.SpiritIsland.View.", Engine = "Handelabra.SpiritIsland.Engine.", Definitions = Engine + "Model.Definitions.";
+        static System.Reflection.PropertyInfo cardTitle, cardModel, cardIsPower, cardIsMajor;   // of CardController
+        static System.Reflection.FieldInfo libraryPages;       // CardBrowserViewController._pages: ("Spirit", null), ("Spirit", identifier), ("PowerCard", null)...
+        static System.Reflection.FieldInfo[] newGameLists, tableLists;   // of GameConstants: AvailableSpirits; that, AvailableAspects, AvailableAdversaries, AvailableScenarios
+        static System.Reflection.FieldInfo byTitle, asHand, toGain, turnedRound;   // how a LocationView sorts: OrderAlphabetically, HandOrder, OrderForGainCard, ReverseOrder
+        static System.Reflection.MethodInfo allSpirits;        // DLCHelper.AllPlayableSpiritIdentifiers
+        static System.Reflection.MethodInfo libraryCards, pileCards;   // LibraryCards and PileCards for lists of CardController
+        static Func<string, string> spiritTitle, adversaryTitle, scenarioTitle;
+        static Func<string, string>[] newGameTitles, tableTitles;   // what these lists are sorted by
+        static List<KeyValuePair<string, string>> pages;       // of the library that was opened last
+        static bool indexFollows;
+
+        void SortLists(Harmony harmony)
+        {
+            foreach (var part in new Action<Harmony>[] { SortCards, SortLibrarySpirits, SortNewGame, SortStatistics })
+            {
+                try { part(harmony); }
+                catch (Exception e) { Logger.LogWarning("order of the lists: " + e); }
+            }
+        }
+
+        void SortCards(Harmony harmony)
+        {
+            const string stay = "cards stay in the order of their English titles";
+            var card = Find(Engine + "Controller.CardController", "SpiritIslandEngine");
+            if (card != null)
+            {
+                cardTitle = AccessTools.Property(card, "Title");
+                cardModel = AccessTools.Property(card, "Card");
+                cardIsPower = AccessTools.Property(card, "IsPowerCard");
+                cardIsMajor = AccessTools.Property(card, "IsMajorPowerCard");
+            }
+            if (cardTitle is null || cardModel is null || cardIsPower is null || cardIsMajor is null) { Logger.LogWarning("CardController or its properties not found: " + stay); return; }
+            libraryCards = AccessTools.Method(typeof(KoPlugin), nameof(LibraryCards)).MakeGenericMethod(card);
+            pileCards = AccessTools.Method(typeof(KoPlugin), nameof(PileCards)).MakeGenericMethod(card);
+            Patch(harmony, View + "CardBrowserViewController", "MainAssembly", "ShowCards", "in the card library " + stay, pre: nameof(CardsPrefix));
+            var pile = Find(View + "LocationView", "MainAssembly");
+            if (pile != null)
+            {
+                byTitle = AccessTools.Field(pile, "OrderAlphabetically");
+                asHand = AccessTools.Field(pile, "HandOrder");
+                toGain = AccessTools.Field(pile, "OrderForGainCard");
+                turnedRound = AccessTools.Field(pile, "ReverseOrder");
+            }
+            if (byTitle is null || asHand is null || toGain is null || turnedRound is null) Logger.LogWarning("LocationView or its fields not found: in piles " + stay);
+            else Patch(harmony, View + "LocationView", "MainAssembly", "SortCards", "in piles " + stay, post: nameof(PilePostfix));
+        }
+
+        void SortLibrarySpirits(Harmony harmony)
+        {
+            const string library = View + "CardBrowserViewController", stay = ": the spirits in the card library stay in the order of their English names";
+            var type = Find(library, "MainAssembly"); var dlc = Find(View + "DLCHelper", "MainAssembly");
+            libraryPages = type == null ? null : AccessTools.Field(type, "_pages");
+            allSpirits = dlc == null ? null : AccessTools.PropertyGetter(dlc, "AllPlayableSpiritIdentifiers");
+            var index = type == null ? null : AccessTools.Method(type, "ShowSpiritsForIndex");
+            spiritTitle = SpiritTitles();
+            if (libraryPages is null || allSpirits is null || index is null || spiritTitle is null) { Logger.LogWarning("the pages of the library or its list of spirits not found" + stay); return; }
+            harmony.Patch(AccessTools.EnumeratorMoveNext(index), transpiler: new HarmonyMethod(typeof(KoPlugin), nameof(IndexTranspiler)));
+            if (indexFollows) Patch(harmony, library, "MainAssembly", "ShowPage", stay.Substring(2), pre: nameof(PagePrefix));
+            else Logger.LogWarning("ShowSpiritsForIndex does not ask for the spirits" + stay);
+        }
+
+        void SortNewGame(Harmony harmony)
+        {
+            const string stay = " stay in the order of their English names on the new-game screen";
+            var spirits = Find(View + "NewGameSpiritContainer", "MainAssembly");
+            var sort = spirits == null ? null : AccessTools.Method(spirits, "Sort");
+            newGameLists = GameLists("AvailableSpirits");
+            newGameTitles = new[] { SpiritTitles() };
+            if (sort is null || newGameLists.Contains(null) || newGameTitles.Contains(null)) Logger.LogWarning("NewGameSpiritContainer.Sort or GameConstants.AvailableSpirits not found: spirits" + stay);
+            else harmony.Patch(sort, prefix: new HarmonyMethod(typeof(KoPlugin), nameof(NewGamePrefix)), finalizer: new HarmonyMethod(typeof(KoPlugin), nameof(ListsFinalizer)));
+
+            adversaryTitle = Titles("AdversaryDefinition", "ShortTitle");
+            scenarioTitle = Titles("ScenarioDefinition", "Title");
+            foreach (var kind in new[] { "Adversary", "Scenario" })
+            {
+                var list = Find(View + "NewGame" + kind + "Selector", "MainAssembly");
+                var options = list == null ? null : AccessTools.DeclaredPropertyGetter(list, "_optionIdentifiers");
+                if (options is null || (kind == "Adversary" ? adversaryTitle : scenarioTitle) is null) Logger.LogWarning($"the {kind} list not found: its lines{stay}");
+                else harmony.Patch(options, postfix: new HarmonyMethod(typeof(KoPlugin), kind == "Adversary" ? nameof(AdversariesPostfix) : nameof(ScenariosPostfix)));
+            }
+        }
+
+        void SortStatistics(Harmony harmony)
+        {
+            var panel = Find(View + "StatisticsPanel", "MainAssembly");
+            var rows = panel == null ? null : AccessTools.Method(panel, "AddStatRows");
+            tableLists = GameLists("AvailableSpirits", "AvailableAspects", "AvailableAdversaries", "AvailableScenarios");
+            tableTitles = new[] { SpiritTitles(), SpiritTitles(), Titles("AdversaryDefinition", "Title"), Titles("ScenarioDefinition", "Title") };
+            if (rows is null || tableLists.Contains(null) || tableTitles.Contains(null)) Logger.LogWarning("StatisticsPanel.AddStatRows or the lists of GameConstants not found: the statistics stay in the order of their English names");
+            else harmony.Patch(rows, prefix: new HarmonyMethod(typeof(KoPlugin), nameof(TablePrefix)), finalizer: new HarmonyMethod(typeof(KoPlugin), nameof(ListsFinalizer)));
+        }
+
+        static System.Reflection.FieldInfo[] GameLists(params string[] names)
+        {
+            var constants = Find(View + "GameConstants", "MainAssembly");
+            return names.Select(name => constants == null ? null : AccessTools.Field(constants, name)).ToArray();
+        }
+
+        // The Korean title for the identifier of an adversary or scenario ('TheKingdomOfSweden'). Null: the game has no such thing any more.
+        static Func<string, string> Titles(string kind, string property)
+        {
+            var type = Find(Definitions + kind, "SpiritIslandEngine"); var find = Definition(type);
+            var title = type == null ? null : AccessTools.Property(type, property);
+            if (find is null || title is null) return null;
+            return identifier => { var found = find(identifier); return found == null ? "" : Korean(title.GetValue(found, null)); };
+        }
+
+        // The same for spirits ('LightningsSwiftStrike') and their aspects ('LightningsSwiftStrike_Wind'): with an aspect it is 'spirit (aspect)', as in the game.
+        static Func<string, string> SpiritTitles()
+        {
+            var type = Find(Definitions + "SpiritDefinition", "SpiritIslandEngine"); var aspect = Find(Definitions + "AspectDefinition", "SpiritIslandEngine");
+            var find = Definition(type);
+            if (find is null || aspect == null) return null;
+            var title = AccessTools.Property(type, "Title"); var aspects = AccessTools.Property(type, "AspectDefinitions");
+            var name = AccessTools.Property(aspect, "Identifier"); var aspectTitle = AccessTools.Property(aspect, "Title");
+            if (title is null || aspects is null || name is null || aspectTitle is null) return null;
+            return identifier =>
+            {
+                var parts = identifier.Split('_'); var found = find(parts[0]);
+                if (found == null) return "";
+                var text = Korean(title.GetValue(found, null));
+                if (parts.Length > 1)
+                    foreach (var a in (System.Collections.IEnumerable)aspects.GetValue(found, null))
+                        if ((string)name.GetValue(a, null) == parts[1]) text += " (" + Korean(aspectTitle.GetValue(a, null)) + ")";
+                return text;
+            };
+        }
+
+        static Func<string, object> Definition(Type kind)
+        {
+            var cache = Find(Definitions + "DefinitionCache", "SpiritIslandEngine");
+            var find = cache == null || kind == null ? null : AccessTools.Method(cache, "FindDefinitionByIdentifier")?.MakeGenericMethod(kind);
+            if (find is null) return null;
+            return identifier => find.Invoke(null, new object[] { identifier });
+        }
+
+        // Korean syllables have the order of the alphabet by their numbers, and a space comes before them.
+        static readonly StringComparer Alphabet = StringComparer.Ordinal;
+        static string Korean(object title)
+        {
+            var text = title as string ?? "";
+            try { return text.Length > 0 ? Quiet(text) : ""; }
+            catch (Exception e) { Unsorted(e); return text; }
+        }
+        static string Title(object card) => Korean(cardTitle.GetValue(card, null));
+        static bool Is(System.Reflection.PropertyInfo what, object card) => (bool)what.GetValue(card, null);
+        static void Unsorted(Exception e)
+        {
+            if (labelErrors++ < 5) Log?.LogWarning("order of a list: " + e);
+        }
+
+        static void CardsPrefix(ref object cards)
+        {
+            try { cards = libraryCards.Invoke(null, new[] { cards }); }
+            catch (Exception e) { Unsorted(e); }
+        }
+
+        // T: CardController. Minor before Major Powers, then Blight, Fear, Events: each kind is sorted on its own. Terror Levels and Invader
+        // cards are not in the order of their titles.
+        static IEnumerable<T> LibraryCards<T>(IEnumerable<T> cards) =>
+            cards.GroupBy(c => cardModel.GetValue(c, null).GetType().Name + Is(cardIsMajor, c))
+                .SelectMany(kind => kind.Key.StartsWith("TerrorLevel", StringComparison.Ordinal) || kind.Key.StartsWith("Invader", StringComparison.Ordinal) ? kind : (IEnumerable<T>)kind.OrderBy(c => Title(c), Alphabet)).ToList();
+
+        static void PilePostfix(object __instance, ref object __result)
+        {
+            try
+            {
+                bool all = (bool)byTitle.GetValue(__instance), gain = !all && !(bool)asHand.GetValue(__instance) && (bool)toGain.GetValue(__instance);
+                if (__result != null && (all || gain)) __result = pileCards.Invoke(null, new[] { __result, gain, turnedRound.GetValue(__instance) });
+            }
+            catch (Exception e) { Unsorted(e); }
+        }
+
+        // Like the game's, this list is sorted whenever it is gone through: the cards in it can change after it was made. The cards to gain
+        // are Minor before Major Powers; others that are shown in the same place come last, as they lie.
+        static IEnumerable<T> PileCards<T>(IEnumerable<T> cards, bool gain, bool reversed)
+        {
+            if (reversed) cards = cards.Reverse();
+            var sorted = cards.OrderBy(c => !gain ? 0 : !Is(cardIsPower, c) ? 2 : Is(cardIsMajor, c) ? 1 : 0).ThenBy(c => gain && !Is(cardIsPower, c) ? "" : Title(c), Alphabet);
+            return reversed ? sorted.Reverse() : sorted;
+        }
+
+        static bool OfSpirit(KeyValuePair<string, string> page) => page.Key == "Spirit" && page.Value != null;
+
+        static void PagePrefix(object __instance)
+        {
+            try
+            {
+                var all = libraryPages.GetValue(__instance) as List<KeyValuePair<string, string>>;
+                if (all == null || all == pages) return;
+                pages = all;   // before they are sorted: the page with all spirits has to have the order of the pages, whatever that is
+                SortPages(all);
+            }
+            catch (Exception e) { Unsorted(e); }
+        }
+
+        // What an expansion brings has aspects as well, of any spirit ('Thunderspeaker_Tactician'). They come after its spirits.
+        static void SortPages(List<KeyValuePair<string, string>> all)
+        {
+            var sorted = all.Where(OfSpirit).OrderBy(p => p.Value.IndexOf('_') >= 0).ThenBy(p => spiritTitle(p.Value), Alphabet).ToList();
+            for (int i = 0, n = 0; i < all.Count; i++) if (OfSpirit(all[i])) all[i] = sorted[n++];
+        }
+
+        static IEnumerable<CodeInstruction> IndexTranspiler(IEnumerable<CodeInstruction> code)
+        {
+            var all = new List<CodeInstruction>(code);
+            foreach (var c in all)
+                if (c.Calls(allSpirits)) { c.operand = AccessTools.Method(typeof(KoPlugin), nameof(SpiritsOnPages)); indexFollows = true; }
+            return all;
+        }
+
+        static IEnumerable<string> SpiritsOnPages() => pages != null ? pages.Where(OfSpirit).Select(p => p.Value).ToList() : (IEnumerable<string>)allSpirits.Invoke(null, null);
+
+        static void NewGamePrefix(ref Action __state) => __state = Reorder(newGameLists, newGameTitles);
+        static void TablePrefix(object game, ref Action __state)
+        {
+            if (game == null) __state = Reorder(tableLists, tableTitles);   // otherwise it is the table after a game: only those who played
+        }
+        static void ListsFinalizer(Action __state) => __state?.Invoke();
+
+        // Puts lists of GameConstants in the Korean order; what it returns undoes that. The entries change places, not the lists: one of
+        // them is readonly, and the game's compiled code may not look at such a field again.
+        static Action Reorder(System.Reflection.FieldInfo[] lists, Func<string, string>[] titles)
+        {
+            Action undo = null;
+            try
+            {
+                for (int i = 0; i < lists.Length; i++)
+                {
+                    var list = (string[])lists[i].GetValue(null);
+                    var before = (string[])list.Clone();
+                    var sorted = InOrder(list, titles[i]);
+                    undo += () => before.CopyTo(list, 0);
+                    sorted.CopyTo(list);
+                }
+            }
+            catch (Exception e) { Unsorted(e); }
+            return undo;
+        }
+
+        static void AdversariesPostfix(ref IEnumerable<string> __result) => Options(ref __result, adversaryTitle);
+        static void ScenariosPostfix(ref IEnumerable<string> __result) => Options(ref __result, scenarioTitle);
+        static void Options(ref IEnumerable<string> identifiers, Func<string, string> title)
+        {
+            try { if (identifiers != null) identifiers = InOrder(identifiers, title); }
+            catch (Exception e) { Unsorted(e); }
+        }
+
+        static List<string> InOrder(IEnumerable<string> identifiers, Func<string, string> title) => identifiers.OrderBy(title, Alphabet).ToList();
     }
 }
