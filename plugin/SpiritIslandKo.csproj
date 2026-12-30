@@ -2,22 +2,41 @@
   <!-- Build on the game PC: set GameDir to the game install folder (with BepInEx 5 installed). -->
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
+    <!-- no commit number in the DLL: the same source gives the same file, whenever it is built -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink>false</EnableSourceLink>
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Spirit Island</GameDir>
     <!-- ManagedDir: the game's *_Data\Managed folder -->
     <ManagedDir Condition="'$(ManagedDir)' == ''">$(GameDir)\SpiritIsland_Data\Managed</ManagedDir>
     <AssemblyName>SpiritIslandKo</AssemblyName>
+    <!-- the game's own DLLs say that they are for .NET 4.8 -->
+    <ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>true</ResolveAssemblyReferenceIgnoreTargetFrameworkAttributeVersionMismatch>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../core/TranslationCore.cs" />
     <Compile Include="../core/Originals.cs" />
+    <Compile Include="../report/*.cs" />
+    <!-- the key that reports are sent with (report/Sender.cs). It is not public: a build without it has no button for reports -->
+    <EmbeddedResource Include="$(ReportKey)" LogicalName="report" Condition="'$(ReportKey)' != ''" />
     <!-- .NET Framework 4.7.2 reference assemblies from NuGet: builds without the targeting pack installed -->
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="BepInEx"><HintPath>$(GameDir)\BepInEx\core\BepInEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(GameDir)\BepInEx\core\0Harmony.dll</HintPath><Private>false</Private></Reference>
     <!-- BepInEx asks for the Unity types by their old address, which leads to the modules -->
     <Reference Include="UnityEngine" Condition="Exists('$(ManagedDir)\UnityEngine.dll')"><HintPath>$(ManagedDir)\UnityEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="MainAssembly"><HintPath>$(ManagedDir)\MainAssembly.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="SpiritIslandEngine"><HintPath>$(ManagedDir)\SpiritIslandEngine.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="EngineCommon"><HintPath>$(ManagedDir)\EngineCommon.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Photon.Realtime"><HintPath>$(ManagedDir)\Photon.Realtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="PhotonClient"><HintPath>$(ManagedDir)\PhotonClient.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.TextMeshPro"><HintPath>$(ManagedDir)\Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(ManagedDir)\UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(ManagedDir)\UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.GameCenterModule"><HintPath>$(ManagedDir)\UnityEngine.GameCenterModule.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(ManagedDir)\UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(ManagedDir)\UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(ManagedDir)\UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule"><HintPath>$(ManagedDir)\UnityEngine.UnityWebRequestModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 </Project>

@@ -49,6 +49,10 @@ namespace SpiritIslandKo
             return ko;
         }
 
+        // these, each once, the newest at the end: Korean and English
+        public IEnumerable<KeyValuePair<string, string>> Last() =>
+            latest.Skip(next).Concat(latest.Take(next)).Where(p => p.Ko != null).Select(p => new KeyValuePair<string, string>(p.Ko, p.En)).Reverse().Distinct().Reverse();
+
         public bool Handed(string ko, out string en) => handed.TryGetValue(ko, out en);
 
         // the English of a string that was handed out is another one by now

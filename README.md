@@ -31,7 +31,7 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 | 폴더 | 하는 일 | 소스 코드 |
 | --- | --- | --- |
-| `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. | [`plugin`](plugin), [`core`](core) |
+| `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. | [`plugin`](plugin), [`core`](core), [`report`](report) |
 | `YeshjhoKoreanFontReplacerPlugin` | 게임의 글꼴을 한글 글꼴로 바꿉니다. | [`fontreplacer`](fontreplacer) |
 | `YeshjhoKoreanWordWrapPlugin` | 낱말 중간에서 줄이 바뀌지 않게 합니다. | [`wordwrap`](wordwrap) |
 
@@ -56,7 +56,13 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 ## 문제 신고
 
-[Issues](../../issues)에 화면 사진과 `BepInEx\LogOutput.log` 파일을 올려 주세요.
+게임의 메인 메뉴, 게임 중 메뉴, 결과 화면에 있는 '한글 패치 제보' 버튼을 누르거나 어느 화면에서든 F9 키를 누르면, 잘못된 번역이나 오류, 바라는 점을 적어 보낼 수 있습니다.
+
+- 화면에 보이는 글과 게임, 플러그인, 운영 체제의 버전이 함께 전송됩니다. '로그 파일 포함하기'를 켜 두면 로그도 전송됩니다.
+- 사용자 이름과 메일 주소 등은 지우고 보내며, 제보는 비공개로 등록됩니다.
+- 버튼과 키는 `BepInEx\config\yeshjho.spiritisland.ko.cfg`의 `[Report]`에서 끄거나 바꿀 수 있습니다.
+
+화면 사진을 보여 주고 싶거나 게임이 켜지지 않으면 [Issues](../../issues)에 화면 사진과 `BepInEx\LogOutput.log` 파일을 올려 주세요.
 
 ## 글꼴
 

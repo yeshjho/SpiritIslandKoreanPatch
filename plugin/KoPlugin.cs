@@ -36,6 +36,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Configuration;
@@ -45,7 +46,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.10")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.11")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -116,6 +117,9 @@ namespace SpiritIslandKo
 
             TranslateShared(harmony);
             TranslateStatus(harmony);
+            if (SpiritIslandReport.Sender.Known)
+                try { TakeReports(harmony); }
+                catch (Exception e) { Logger.LogWarning("Reports cannot be sent from this version of the game: " + e); }
 
             if (!direct.Value) return;
             foreach (var name in new[] { "TMPro.TMP_InputField", "UnityEngine.UI.InputField" })
@@ -159,6 +163,7 @@ namespace SpiritIslandKo
             if (!begun) { begun = true; Begin(); }
             story = false;   // left on if the game's own code failed
             CheckKey();
+            if (reports) try { SpiritIslandReport.Reporter.Frame(); } catch (Exception e) { reports = false; Log.LogWarning("reports: " + e); }
         }
 
         // the first frame: the first scene is loaded
@@ -317,6 +322,36 @@ namespace SpiritIslandKo
             {
                 if (labelErrors++ < 5) Log?.LogWarning("achievement: " + e);
             }
+        }
+
+        // ---------------- reports ----------------
+        // A button in the menus and a key open a window in which the player can write what is wrong (report/). With it go the texts on the screen
+        // and the last sentences of the game, in both languages. That part uses the game's own types. If a new version of the game lacks one of
+        // them, only the reports are gone, so nothing of it may be named in another method.
+        static bool reports;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void TakeReports(Harmony harmony)
+        {
+            var key = Config.Bind("Report", "Key", KeyCode.F9, "Opens the window for reports about the Korean patch, on every screen. None turns the key off.");
+            var buttons = Config.Bind("Report", "Buttons", true, "Show the button for reports about the Korean patch in the menus.");
+            SpiritIslandReport.Reporter.Start(new SpiritIslandReport.Subject
+            {
+                Name = "한글 패치", Version = Info.Metadata.Version.ToString(), Log = Log, Config = Config, Key = key.Value, Buttons = buttons.Value, Both = Both, More = LastSentences,
+            }, harmony);
+            reports = true;
+        }
+
+        static KeyValuePair<string, string>? Both(Component label)
+        {
+            var l = Noted(label);
+            return l == null || l.Typed || l.En == null ? (KeyValuePair<string, string>?)null : new KeyValuePair<string, string>(l.Ko, l.En);
+        }
+
+        static IEnumerable<KeyValuePair<string, string>> LastSentences()
+        {
+            string Line(string text) => SpiritIslandReport.Labels.Line(text);
+            yield return new KeyValuePair<string, string>("마지막으로 나온 문장들 (새것이 아래)", string.Join("\n\n", originals.Last().Select(p => "한: " + Line(p.Key) + "\n영: " + Line(p.Value))));
         }
 
         // ---------------- text for the clipboard ----------------
