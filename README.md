@@ -29,13 +29,13 @@ Steam판 Spirit Island(정령섬)를 한국어로 보여 주는 비공식 모드
 
 `BepInEx\plugins` 폴더에 세 가지가 들어갑니다.
 
-| 폴더 | 하는 일 |
-| --- | --- |
-| `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. |
-| `YeshjhoKoreanFontReplacerPlugin` | 게임의 글꼴을 한글 글꼴로 바꿉니다. |
-| `YeshjhoKoreanWordWrapPlugin` | 낱말 중간에서 줄이 바뀌지 않게 합니다. |
+| 폴더 | 하는 일 | 소스 코드 |
+| --- | --- | --- |
+| `SpiritIslandKo` | 게임의 글을 한국어로 바꿉니다. | [`plugin`](plugin), [`core`](core) |
+| `YeshjhoKoreanFontReplacerPlugin` | 게임의 글꼴을 한글 글꼴로 바꿉니다. | [`fontreplacer`](fontreplacer) |
+| `YeshjhoKoreanWordWrapPlugin` | 낱말 중간에서 줄이 바뀌지 않게 합니다. | [`wordwrap`](wordwrap) |
 
-`BepInEx\patchers`에는 새 버전을 확인하는 `SpiritIslandKoUpdater.dll`이 들어갑니다.
+`BepInEx\patchers`에는 새 버전을 확인하는 `SpiritIslandKoUpdater.dll`이 들어갑니다. 소스 코드는 [`updater`](updater)에 있습니다.
 
 ## 영어 원문 보기
 
