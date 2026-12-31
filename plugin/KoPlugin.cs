@@ -46,7 +46,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.12")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.13")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -60,7 +60,7 @@ namespace SpiritIslandKo
         static System.Reflection.MethodInfo boardIdentifier;           // IslandBoard.Identifier: 'E' and 'East'
         static System.Reflection.MethodInfo iconStep;                  // TextHelper.ReplaceTemplates
         static System.Reflection.FieldInfo landNumber;                 // LandView.LandNumberLabel
-        static int labelErrors;
+        static int labelErrors, slowTexts;
         static bool begun, keepWordsWhole;
 
         void Awake()
@@ -74,6 +74,7 @@ namespace SpiritIslandKo
                 return;
             }
             T = new Translator();
+            T.OnSlow = s => { if (slowTexts++ < 20) Logger.LogWarning("Took too long to translate, so it may stay in English: " + s.Replace("\n", "\\n")); };
             T.Load(runtime);
             Logger.LogInfo($"Loaded {T.TemplateCount} templates, {T.ExactCount} exact entries, {T.SavedCount} saved-label entries");
 

@@ -5,6 +5,8 @@
     <!-- no commit number in the DLL: the same source gives the same file, whenever it is built -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <EnableSourceLink>false</EnableSourceLink>
+    <!-- nor the folder that the source is in -->
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/home/user/work</PathMap>
     <LangVersion>latest</LangVersion>
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Spirit Island</GameDir>
     <!-- ManagedDir: the game's *_Data\Managed folder -->

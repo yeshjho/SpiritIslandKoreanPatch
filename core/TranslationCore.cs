@@ -72,6 +72,7 @@ namespace SpiritIslandKo
         public bool MultiLine;    // its English has a line break (otherwise a free slot may not take one in the first pass)
         public bool Status;       // 'status' flag: for TranslateStatus alone
         public bool ForceMultiLine;   // 'multi' flag: a one-line pattern whose free slot takes a whole multi-line title ('x⟦N⟧: ⟦$text⟧')
+        internal bool TakesLines;     // it fits a text of several lines without taking them into a free slot
     }
 
     public sealed class Translator
@@ -154,7 +155,8 @@ namespace SpiritIslandKo
             {
                 if (!t.En.HasSlots) { (t.Status ? statusExact : exact)[t.En.Source] = t.Ko.Source; continue; }
                 t.GroupSlots = new List<string>();
-                t.Rx = new Regex("^" + RegexFor(t.En, t, t.GroupSlots) + "\\z", RegexOptions.Singleline | RegexOptions.CultureInvariant);   // \z: "$" would also match before a final '\n' and drop it
+                var rx = RegexFor(t.En, t, t.GroupSlots); t.TakesLines = t.MultiLine || rx.IndexOf("\\n", StringComparison.Ordinal) >= 0;
+                t.Rx = Limited(rx, RegexOptions.CultureInvariant);   // \z: "$" would also match before a final '\n' and drop it
                 var lits = t.En.Parts.Where(p => p.Lit != null).Select(p => p.Lit).ToList();
                 t.Anchor = lits.OrderByDescending(l => l.Length).FirstOrDefault() ?? "";
                 t.LiteralLength = lits.Sum(l => l.Length);
@@ -187,38 +189,59 @@ namespace SpiritIslandKo
             return new SlotMeta { Kind = "free" };
         }
 
+        // A slot in an item of a list: the regexes of what the item has before and after it, of the list's separator, and of
+        // what any item can begin with if there are items of several kinds (null: there is one kind)
+        sealed class InItem
+        {
+            public string Before = "", After = "", Sep; public List<string> Begin;
+            public string Next => After + Sep + (Begin == null ? Before : "(?:" + string.Join("|", Begin) + ")");   // the end of this item and the beginning of the next one
+        }
+        const string AnyText = "(?:.+?)", AnyIcon = "(?:[^{}]+?)", ItemHead = "(?:.(?:(?!", ItemTail = ").)*?)";   // free text, also the name of an icon; in an item of a list it is Head + what it must not run over + Tail
+
         // forceGroup / forceAlt: the group with that number may only take that one alternative of its domain
-        string RegexFor(Pattern p, Template scope, List<string> groups, int depth = 0, int forceGroup = -1, Alt forceAlt = null)
+        // item: the pattern is an item of a list, or part of one
+        string RegexFor(Pattern p, Template scope, List<string> groups, int depth = 0, int forceGroup = -1, Alt forceAlt = null, InItem item = null)
         {
             if (depth > 12) return "(?:.*?)";
             var sb = new StringBuilder();
-            foreach (var part in p.Parts)
+            for (int i = 0; i < p.Parts.Count; i++)
             {
+                var part = p.Parts[i];
                 if (part.Lit != null) { sb.Append(Regex.Escape(part.Lit)); continue; }
                 string inner;
                 if (groups != null && groups.Count == forceGroup && rxActive.Add(part.Slot))
                 {
-                    try { inner = "(?:" + RegexFor(forceAlt.En, scope, null, depth + 1) + ")"; }
+                    try { inner = InPlace(part, "(?:" + RegexFor(forceAlt.En, scope, null, depth + 1) + ")"); }
                     finally { rxActive.Remove(part.Slot); }
                 }
-                else inner = SlotRegex(part.Slot, scope, depth);
-                // a slot inside an icon token names the icon ('Add {⟦PieceTypeGroup.GetPieceTypeString⟧}'): its value
-                // can't reach past the token's braces ('Add {Presence} to a land with {Dahan}' is no such icon)
-                if (part.InBrace) inner = inner.Replace("(?:.+?)", "(?:[^{}]+?)").Replace("(?:.*?)", "(?:[^{}]*?)");
+                else inner = PartRegex(part, scope, depth);
+                if (item != null && (inner.IndexOf(AnyText, StringComparison.Ordinal) >= 0 || !part.InBrace && inner.IndexOf(AnyIcon, StringComparison.Ordinal) >= 0))
+                    inner = SlotRegex(part.Slot, scope, depth, new InItem
+                    {
+                        Before = item.Before + string.Concat(p.Parts.Take(i).Select(x => PartRegex(x, scope, depth))),
+                        After = string.Concat(p.Parts.Skip(i + 1).Select(x => PartRegex(x, scope, depth))) + item.After, Sep = item.Sep, Begin = item.Begin
+                    });
                 if (groups != null) { sb.Append("(?<g" + groups.Count + ">" + inner + ")"); groups.Add(part.Slot); }
                 else sb.Append(inner);
             }
             return sb.ToString();
         }
 
+        string PartRegex(Part part, Template scope, int depth) => part.Lit != null ? Regex.Escape(part.Lit) : InPlace(part, SlotRegex(part.Slot, scope, depth));
+
+        // a slot inside an icon token names the icon ('Add {⟦PieceTypeGroup.GetPieceTypeString⟧}'): its value
+        // can't reach past the token's braces ('Add {Presence} to a land with {Dahan}' is no such icon)
+        static string InPlace(Part part, string inner) =>
+            part.InBrace ? inner.Replace(AnyText, AnyIcon).Replace("(?:.*?)", "(?:[^{}]*?)").Replace(ItemHead, "(?:[^{}](?:(?!").Replace(ItemTail, ")[^{}])*?)") : inner;
+
         readonly HashSet<string> rxActive = new HashSet<string>();
-        string SlotRegex(string slot, Template scope, int depth)
+        string SlotRegex(string slot, Template scope, int depth, InItem item = null)
         {
-            if (!rxActive.Add(slot)) return "(?:.+?)";   // a domain that contains itself
-            try { return SlotRegexCore(slot, scope, depth); }
+            if (!rxActive.Add(slot)) return AnyText;   // a domain that contains itself
+            try { return SlotRegexCore(slot, scope, depth, item); }
             finally { rxActive.Remove(slot); }
         }
-        string SlotRegexCore(string slot, Template scope, int depth)
+        string SlotRegexCore(string slot, Template scope, int depth, InItem item)
         {
             var meta = Meta(slot, scope);
             switch (meta.Kind)
@@ -226,18 +249,62 @@ namespace SpiritIslandKo
                 case "number": return "(?:[-+]?\\d+)";
                 case "list":
                 {
-                    var e = "(?:" + RegexFor(meta.Elem, scope, null, depth + 1) + ")";
+                    var e = "(?:" + ItemRegex(meta, scope, depth + 1) + ")";
                     return "(?:" + e + "(?:" + SepRegex(meta.Sep) + e + ")*)";
                 }
                 case "domain":
                 {
                     var d = FindDomain(slot, scope);
                     if (d.Alts.Count == 0) return "(?!)";
-                    var alts = d.Alts.Select(a => RegexFor(a.En, scope, null, depth + 1)).Distinct().OrderByDescending(x => x.Length);
-                    return "(?:" + string.Join("|", alts) + ")";
+                    var alts = d.Alts.Select(a => new { a.En, Rx = RegexFor(a.En, scope, null, depth + 1) }).GroupBy(x => x.Rx).Select(g => g.First()).OrderByDescending(x => x.Rx.Length).ToList();
+                    return "(?:" + string.Join("|", item == null ? alts.Select(x => x.Rx) : Kinds(alts.Select(x => x.En).ToList(), scope, depth + 1, item)) + ")";
                 }
-                default: return "(?:.+?)";
+                default: return item == null ? AnyText : ItemHead + item.Next + ItemTail;
             }
+        }
+
+        // An item with free text ('<b>TITLE</b>') could also hold the separator and the items behind it, so there were 2^n ways to
+        // read a list of n of them, and a pattern that does not fit in the end went through them all: with every item the time
+        // doubled. The story of a game has a line with sixty titles when a deck of power cards is shuffled again, and the game
+        // stood still. So a free text ends where another item like its own can begin. This finds what was found before: whatever
+        // can follow after the longer item can also follow after the item that begins there, and that was tried first.
+        string ItemRegex(SlotMeta list, Template scope, int depth) => RegexFor(list.Elem, scope, null, depth, item: new InItem { Sep = SepRegex(list.Sep) });
+
+        // Items of several kinds ('1 {Dahan}, <b>SPIRIT's</b> {Presence} and 1 Flame Marker') double the ways as well, so a free text
+        // ends where an item of any kind can begin, and what one kind takes for a whole item is not read once more as another kind.
+        IEnumerable<string> Kinds(List<Pattern> kinds, Template scope, int depth, InItem item)
+        {
+            var begin = kinds.Select(k => Beginnings(k.Parts, scope, depth).Select(b => item.Before + b).ToList()).ToList();
+            var all = begin.SelectMany(b => b).Concat(item.Begin ?? new List<string>()).Distinct().ToList();
+            all.RemoveAll(b => all.Any(o => o.Length < b.Length && b.StartsWith(o, StringComparison.Ordinal)));
+            var at = new InItem { Before = item.Before, After = item.After, Sep = item.Sep, Begin = all.Count > 1 ? all : null };
+            var ways = kinds.Select(k => RegexFor(k, scope, null, depth, item: at)).ToList();
+            for (int i = 0; i < ways.Count; i++)
+            {
+                if (ways[i].IndexOf(AnyIcon, StringComparison.Ordinal) < 0 && ways[i].IndexOf(ItemHead, StringComparison.Ordinal) < 0) { yield return ways[i]; continue; }
+                var same = string.Join("|", Enumerable.Range(0, i).Where(k => begin[k].Any(a => begin[i].Any(b => a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal)))).Select(k => ways[k]));
+                yield return (same == "" || same.Length > 1000 ? "" : "(?!(?:" + same + ")" + item.After + item.Sep + "(?:" + string.Join("|", all) + "))") + ways[i];
+            }
+        }
+
+        // what a text of this pattern can begin with: the regexes of the fixed text in front of its first free text
+        List<string> Beginnings(List<Part> parts, Template scope, int depth, string before = "")
+        {
+            for (int i = 0; i < parts.Count; i++)
+            {
+                var part = parts[i]; var meta = part.Lit != null ? null : Meta(part.Slot, scope);
+                if (meta == null || meta.Kind == "number") { before += PartRegex(part, scope, depth); continue; }
+                var into = meta.Kind == "domain" ? FindDomain(part.Slot, scope).Alts.Select(a => a.En).ToList() : meta.Kind == "list" ? new List<Pattern> { meta.Elem } : null;
+                if (into == null || into.Count > 16 || depth > 12 || !rxActive.Add(part.Slot)) return new List<string> { before };
+                try
+                {
+                    var l = into.SelectMany(x => Beginnings(x.Parts, scope, depth + 1, before)).ToList();
+                    if (into.Any(x => Regex.IsMatch("", "^" + RegexFor(x, scope, null, depth + 1) + "\\z"))) l.AddRange(Beginnings(parts.Skip(i + 1).ToList(), scope, depth, before));
+                    return l.Distinct().ToList();
+                }
+                finally { rxActive.Remove(part.Slot); }
+            }
+            return before == "" ? new List<string>() : new List<string> { before };   // no text at all is no item
         }
 
         static string SepRegex(string sep)
@@ -251,11 +318,30 @@ namespace SpiritIslandKo
             }
         }
 
+        // No text may stop the game. A pattern can need more time for a text that it almost fits than anybody waits, so a match
+        // that takes too long is none. It gets a second try, as the computer may have been busy with something else. After a few
+        // such patterns the text in hand is given up: what was not translated by then stays in English.
+        static readonly TimeSpan MatchLimit = TimeSpan.FromMilliseconds(250);
+        const int SlowLimit = 3;
+        readonly List<KeyValuePair<Regex, string>> slow = new List<KeyValuePair<Regex, string>>();   // the text in hand: patterns that took too long, and for what
+        bool GivenUp => slow.Count >= SlowLimit;
+        public Action<string> OnSlow;   // gets the text, or the part of it, that a pattern took too long for
+        static Regex Limited(string whole, RegexOptions options = RegexOptions.None) => new Regex("^" + whole + "\\z", RegexOptions.Singleline | options, MatchLimit);
+        Match Fit(Regex rx, string text)
+        {
+            foreach (var s in slow) if (s.Key == rx && s.Value == text) return Match.Empty;
+            for (int tries = 0; tries < 2 && !GivenUp; tries++)
+                try { return rx.Match(text); }
+                catch (RegexMatchTimeoutException) { }
+            if (!GivenUp) { slow.Add(new KeyValuePair<Regex, string>(rx, text)); OnSlow?.Invoke(text); }
+            return Match.Empty;
+        }
+
         Regex Anchored(Pattern p, Template scope, List<string> groups)
         {
             var key = (scope?.Id ?? "") + "\u0001" + p.Source;
             if (rxCache.TryGetValue(key, out var r)) { RegexFor(p, scope, groups); return r; }
-            r = new Regex("^" + RegexFor(p, scope, groups) + "\\z", RegexOptions.Singleline);
+            r = Limited(RegexFor(p, scope, groups));
             rxCache[key] = r; return r;
         }
 
@@ -301,11 +387,15 @@ namespace SpiritIslandKo
             if (string.IsNullOrEmpty(text) || !HasWords(text)) return text;
             if (HasCrLf(text)) return WithCrLf(text, TranslateShown);
             if (shownCache.TryGetValue(text, out var hit)) return hit;
-            string r;
-            if (HasHangul(text)) r = TranslateMixed(text);
-            else if (exact.ContainsKey(text)) r = Translate(text);
-            else r = SavedLine(text) ?? Translate(text);   // a label's saved text put back by code before the label was enabled
-            if (HasWords(r)) r = TranslatePieces(r, 0);
+            string r; slow.Clear(); inside++;
+            try
+            {
+                if (HasHangul(text)) r = TranslateMixed(text);
+                else if (exact.ContainsKey(text)) r = Translate(text);
+                else r = SavedLine(text) ?? Translate(text);   // a label's saved text put back by code before the label was enabled
+                if (HasWords(r)) r = TranslatePieces(r, 0);
+            }
+            finally { inside--; }
             Keep(shownCache, text, r); return r;
         }
 
@@ -471,13 +561,15 @@ namespace SpiritIslandKo
         }
         public static bool HasHangul(string s) { foreach (var c in s) if (c >= '\uAC00' && c <= '\uD7A3') return true; return false; }
 
-        int depthNow;
+        int depthNow, inside;   // inside: a text is being translated by something other than Translate, which may ask Translate for parts of it
         public string Translate(string text)
         {
             if (string.IsNullOrEmpty(text)) return text;
             if (HasCrLf(text)) return WithCrLf(text, Translate);
             if (cache.TryGetValue(text, out var hit)) return hit;
             if (depthNow > 10) return text;
+            bool part = depthNow + inside > 0;
+            if (!part) slow.Clear();
             depthNow++;
             string result = null;
             try
@@ -502,15 +594,18 @@ namespace SpiritIslandKo
                     if (all && any) result = string.Join("\n", outLines);
                     else
                     {
-                        result = MatchTemplates(text, false);   // a pattern of several lines with a player name etc.
+                        result = MatchTemplates(text, false, several: true);   // a pattern of several lines with a player name etc.
+                        // one line that is not known leaves the others as they are. A pattern of one line would take all of them for a name:
+                        // '1 {Town} was destroyed in <b>Sands F1</b>.\n1 Idol was destroyed in <b>Wetland F3</b>.'
                         if (result == null && any) result = string.Join("\n", outLines);
+                        if (result == null) result = MatchTemplates(text, false);
                         if (result == null || !all) OnMiss?.Invoke(text);
                     }
                 }
             }
             finally { depthNow--; }
             if (result == null) OnMiss?.Invoke(text);
-            Keep(cache, text, result ?? text);
+            if (!part || !GivenUp) Keep(cache, text, result ?? text);   // not what was left out for lack of time: another text may hold this part, too
             return result ?? text;
         }
 
@@ -541,17 +636,18 @@ namespace SpiritIslandKo
         // the template that translated a text (for tests); null for exact strings and misses
         public string WinnerOf(string text) => winner.TryGetValue(text, out var id) ? id : null;
 
-        string MatchTemplates(string text, bool strict, List<Template> among = null)
+        // several: only patterns of several lines. (In the first pass a free slot takes no line break, so there a text of several lines needs such a one)
+        string MatchTemplates(string text, bool strict, List<Template> among = null, bool several = false)
         {
-            var saved = strictFree; strictFree = strict;
+            var saved = strictFree; strictFree = strict; several = (several || strict) && text.IndexOf('\n') >= 0;
             var savedSplits = splitsLeft;
             try
             {
                 foreach (var t in among ?? templates)
                 {
-                    if (!strict && t.StrictOnly) continue;
+                    if (!strict && t.StrictOnly || several && !t.TakesLines) continue;
                     if (t.Anchor.Length > 0 && text.IndexOf(t.Anchor, StringComparison.Ordinal) < 0) continue;
-                    var m = t.Rx.Match(text);
+                    var m = Fit(t.Rx, text);
                     if (!m.Success) continue;
                     splitsLeft = 24;
                     var r = Render(t.Ko, t.En, m, t.GroupSlots, t);
@@ -582,13 +678,13 @@ namespace SpiritIslandKo
                 {
                     var altRx = RegexFor(a.En, scope, null, 1);
                     if (!seen.Add(altRx)) continue;
-                    if (Anchored(a.En, scope, new List<string>()).IsMatch(had)) continue;   // the split that failed
+                    if (Fit(Anchored(a.En, scope, new List<string>()), had).Success) continue;   // the split that failed
                     if (splitsLeft <= 0) return null;
                     splitsLeft--;
                     var key = (scope?.Id ?? "") + "\u0001" + en.Source + "\u0002" + i + "\u0002" + altRx;
                     if (!rxCache.TryGetValue(key, out var rx))
-                        rxCache[key] = rx = new Regex("^" + RegexFor(en, scope, new List<string>(), 0, i, a) + "\\z", RegexOptions.Singleline | RegexOptions.CultureInvariant);
-                    var m = rx.Match(text);
+                        rxCache[key] = rx = Limited(RegexFor(en, scope, new List<string>(), 0, i, a), RegexOptions.CultureInvariant);
+                    var m = Fit(rx, text);
                     if (!m.Success) continue;
                     var r = Render(ko, en, m, groupSlots, scope);
                     if (r != null) return r;
@@ -615,8 +711,9 @@ namespace SpiritIslandKo
         readonly Dictionary<string, string> statusSeen = new Dictionary<string, string>();   // the parts of the text in hand looked at so far: a text with many separators splits in very many ways
         public string TranslateStatus(string text)
         {
-            var s = text == null ? "" : text.Trim(); statusSeen.Clear();
-            return s.Length == 0 ? text : StatusRow(s, true) ?? StatusRow(s, false) ?? s;
+            var s = text == null ? "" : text.Trim(); statusSeen.Clear(); slow.Clear(); inside++;
+            try { return s.Length == 0 ? text : StatusRow(s, true) ?? StatusRow(s, false) ?? s; }
+            finally { inside--; }
         }
 
         // bytes: the room for the text in UTF-8. If the names of a game's Spirits do not fit, they get shorter (the game does
@@ -825,17 +922,20 @@ namespace SpiritIslandKo
                     if (string.IsNullOrEmpty(meta.Sep) && meta.Elem.Parts.Count == 1 && meta.Elem.Parts[0].Slot != null
                         && Meta(meta.Elem.Parts[0].Slot, scope).Kind == "free")
                         return TranslateSlot(meta.Elem.Parts[0].Slot, value, scope) ?? value;
-                    var g = new List<string>();
-                    var elemRx = "(?<it>" + RegexFor(meta.Elem, scope, null) + ")";
-                    var rx = new Regex("^" + elemRx + "(?:(?<sep>" + SepRegex(meta.Sep) + ")" + elemRx + ")*\\z", RegexOptions.Singleline);
-                    var m = rx.Match(value);
+                    var key = (scope?.Id ?? "") + "\u0003" + slot;
+                    if (!rxCache.TryGetValue(key, out var rx))
+                    {
+                        var elemRx = "(?<it>" + ItemRegex(meta, scope, 0) + ")";
+                        rxCache[key] = rx = Limited(elemRx + "(?:(?<sep>" + SepRegex(meta.Sep) + ")" + elemRx + ")*");
+                    }
+                    var m = Fit(rx, value);
                     if (!m.Success) return null;
                     var items = new List<string>();
                     foreach (Capture c in m.Groups["it"].Captures)
                     {
                         var groups = new List<string>();
                         var er = Anchored(meta.Elem, scope, groups);
-                        var em = er.Match(c.Value);
+                        var em = Fit(er, c.Value);
                         var r = em.Success ? Render(meta.ElemKo ?? meta.Elem, meta.Elem, em, groups, scope) : null;
                         if (r == "" && c.Value.Length > 0) continue;   // an item with an empty translation goes with its separator
                         items.Add(r ?? c.Value);
@@ -852,7 +952,7 @@ namespace SpiritIslandKo
                     {
                         var groups = new List<string>();
                         var r = Anchored(a.En, scope, groups);
-                        var m = r.Match(value);
+                        var m = Fit(r, value);
                         if (!m.Success) continue;
                         var res = Render(a.Ko, a.En, m, groups, scope);
                         if (res == null && strictFree) res = RenderOtherSplit(a.Ko, a.En, scope, value, m, groups);
