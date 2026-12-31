@@ -90,7 +90,7 @@ namespace SpiritIslandReport
             box.gameObject.AddComponent<PointerSFX>();
             var label = Label(New("Text", box).Fill(), OfButtons, size, text);
             label.color = Color.black; label.fontStyle = FontStyles.Bold; label.enableWordWrapping = false;
-            var place = (RectTransform)label.transform; place.anchoredPosition = new Vector2(7.5f, -5); place.sizeDelta = new Vector2(-65, -30);
+            var place = (RectTransform)label.transform; place.anchoredPosition = new Vector2(7.5f, -5); place.sizeDelta = new Vector2(-45, -30);
             return box;
         }
 

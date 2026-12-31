@@ -19,7 +19,8 @@ namespace SpiritIslandReport
         /// <summary>The text of the issue and those of the comments.</summary>
         public readonly List<string> Texts = new List<string>();
 
-        public Letter(string label, string words, IEnumerable<KeyValuePair<string, string>> facts, IEnumerable<KeyValuePair<string, string>> parts)
+        /// <summary>parts: long texts, which may be shortened. files: in letters (Enclosure), of which nothing may be missing.</summary>
+        public Letter(string label, string words, IEnumerable<KeyValuePair<string, string>> facts, IEnumerable<KeyValuePair<string, string>> parts, IEnumerable<KeyValuePair<string, string>> files)
         {
             Label = label;
             string first = Regex.Replace(words.Trim().Split('\n')[0], @"\s+", " ").Trim();
@@ -30,18 +31,19 @@ namespace SpiritIslandReport
             text.Append("\n| 무엇 | 값 |\n| --- | --- |\n");
             foreach (var fact in facts) if (!string.IsNullOrEmpty(fact.Value)) text.Append("| ").Append(fact.Key).Append(" | ").Append(Calm(fact.Value).Replace("|", "\\|").Replace("<", "\\<").Replace("\n", "<br>")).Append(" |\n");
 
-            foreach (var part in parts)
+            void Next() { if (text.Length > 0) Texts.Add(text.ToString()); text.Clear(); }
+            void Add(string name, List<string> pieces)
             {
-                if (string.IsNullOrEmpty(part.Value)) continue;
-                var pieces = Pieces(part.Value.Replace("\r", "").Trim('\n'));
                 for (int i = 0; i < pieces.Count; i++)
                 {
-                    string name = part.Key + (pieces.Count > 1 ? $" ({i + 1}/{pieces.Count})" : ""), folded = Folded(name, pieces[i]);
-                    if (text.Length + folded.Length > Room && text.Length > 0) { Texts.Add(text.ToString()); text.Clear(); }
+                    string folded = Folded(name + (pieces.Count > 1 ? $" ({i + 1}/{pieces.Count})" : ""), pieces[i]);
+                    if (text.Length + folded.Length > Room) Next();
                     text.Append(folded);
                 }
             }
-            Texts.Add(text.ToString());
+            foreach (var part in parts) if (!string.IsNullOrEmpty(part.Value)) Add(part.Key, Pieces(Shortened(part.Value.Replace("\r", "").Trim('\n'))));
+            foreach (var file in files) { Next(); Add(file.Key, Pieces(file.Value)); }        // in texts of their own: should GitHub ever refuse such letters, the rest is there
+            Next();
         }
 
         private static string Folded(string name, string text)
@@ -51,10 +53,12 @@ namespace SpiritIslandReport
             return $"\n<details><summary>{name}</summary>\n\n{fence}text\n{text}\n{fence}\n\n</details>\n";
         }
 
+        private static string Shortened(string text) => text.Length <= Head + Tail ? text :
+            Cut(text, Head) + $"\n\n... ({text.Length - Head - Tail:N0}자 생략) ...\n\n" + text.Substring(Whole(text, text.Length - Tail));
+
         /// <summary>Cut at the ends of lines, each piece as large as fits into one text.</summary>
         private static List<string> Pieces(string text)
         {
-            if (text.Length > Head + Tail) text = Cut(text, Head) + $"\n\n... ({text.Length - Head - Tail:N0}자 생략) ...\n\n" + text.Substring(Whole(text, text.Length - Tail));
             var pieces = new List<string>(); int room = Room - 1000;
             while (text.Length > room)
             {

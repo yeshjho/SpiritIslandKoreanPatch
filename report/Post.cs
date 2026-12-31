@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using UnityEngine;
 using UnityEngine.Networking;
 
 namespace SpiritIslandReport
@@ -16,6 +17,8 @@ namespace SpiritIslandReport
         public long Status;
         public string Text = "", Date;
         public bool Good => Status >= 200 && Status < 300;
+        /// <summary>The same may work in a while.</summary>
+        public bool Later => Status == 429 || Status >= 500 || Status == 403 && Text != null && Text.IndexOf("rate limit", StringComparison.OrdinalIgnoreCase) >= 0;
         public string Find(string what) => Regex.Match(Text ?? "", what) is var m && m.Success ? m.Groups[1].Value : null;
     }
 
@@ -29,7 +32,8 @@ namespace SpiritIslandReport
         /// <summary>Asks a server: address, pass, what to send, and where the answer goes. Tests put another one here.</summary>
         internal static Func<string, string, string, Answer, IEnumerator> Ask = Really;
 
-        public IEnumerator Send(Sender sender, Letter letter)
+        /// <summary>goes: how far it is, when there are several texts.</summary>
+        public IEnumerator Send(Sender sender, Letter letter, Action<int, int> goes)
         {
             Number = 0;
             // the pass is good for a few minutes, by the clock of GitHub. A computer whose clock is wrong is told what time it is, and gets a second try
@@ -49,25 +53,31 @@ namespace SpiritIslandReport
             yield return Ask(issues, token, "{\"title\":" + Json(letter.Title) + ",\"body\":" + Json(letter.Texts[0]) + ",\"labels\":[" + Json(letter.Label) + "]}", answer);
             if (!answer.Good || !int.TryParse(answer.Find("\"number\"\\s*:\\s*(\\d+)"), out int number)) { Fail("2", answer); yield break; }
 
-            // from here on the report is there. A comment that gets lost is not worth a second report
-            Number = number; Says = $"보냈습니다 (#{number}). 고맙습니다!";
-            foreach (var text in letter.Texts.Skip(1))
+            // from here on the report is there. A comment that gets lost is not worth a second report, but some more tries
+            Number = number; Says = Reporter.Say($"보냈습니다 (#{number}). 고맙습니다!", $"Sent (#{number}). Thank you!");
+            for (int i = 1; i < letter.Texts.Count; i++)
             {
-                answer = new Answer(); yield return Ask($"{issues}/{number}/comments", token, "{\"body\":" + Json(text) + "}", answer);
-                if (!answer.Good) { Tell("3", answer); break; }
+                goes(i + 1, letter.Texts.Count);
+                for (int tries = 1; ; tries++)
+                {
+                    answer = new Answer(); yield return Ask($"{issues}/{number}/comments", token, "{\"body\":" + Json(letter.Texts[i]) + "}", answer);
+                    if (answer.Good) break;
+                    Tell("3", answer);
+                    if (tries == 3 || answer.Status != 0 && !answer.Later) yield break;
+                    yield return new WaitForSecondsRealtime(3 * tries);
+                }
             }
         }
 
         private void Fail(string step, Answer answer)
         {
             Tell(step, answer); long s = answer.Status;
-            bool later = s == 429 || s >= 500 || s == 403 && answer.Text != null && answer.Text.IndexOf("rate limit", StringComparison.OrdinalIgnoreCase) >= 0;
-            Says = s == 0 && step != "the key" ? "보내지 못했습니다. 인터넷 연결을 확인하고 다시 보내 주세요." :
-                   later ? $"지금은 GitHub이 받지 못합니다. 잠시 뒤에 다시 보내 주세요. ({step}-{s})" :
-                   $"보내지 못했습니다. {Reporter.Subject.Name}가 최신 버전인지 확인해 주세요. ({step}-{s})";
+            Says = s == 0 && step != "the key" ? Reporter.Say("보내지 못했습니다. 인터넷 연결을 확인하고 다시 보내 주세요.", "It could not be sent. Please check your internet connection and try again.") :
+                   answer.Later ? Reporter.Say($"지금은 GitHub이 받지 못합니다. 잠시 뒤에 다시 보내 주세요. ({step}-{s})", $"GitHub cannot take it right now. Please try again in a while. ({step}-{s})") :
+                   Reporter.Say($"보내지 못했습니다. {Reporter.Own.Name}가 최신 버전인지 확인해 주세요. ({step}-{s})", $"It could not be sent. Please check that this plugin is up to date. ({step}-{s})");
         }
 
-        private static void Tell(string step, Answer answer) => Reporter.Subject.Log.LogWarning($"The report was not sent (step {step}, {answer.Status}): {(answer.Text.Length > 600 ? answer.Text.Substring(0, 600) : answer.Text)}");
+        private static void Tell(string step, Answer answer) => Reporter.Own.Log.LogWarning($"The report was not sent (step {step}, {answer.Status}): {(answer.Text.Length > 600 ? answer.Text.Substring(0, 600) : answer.Text)}");
 
         private static IEnumerator Really(string address, string pass, string text, Answer answer)
         {

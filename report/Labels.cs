@@ -31,7 +31,7 @@ namespace SpiritIslandReport
         /// <summary>All that can be seen: the uppermost canvas first, and in each the order of its objects. mouse: where it is, if that means something.</summary>
         public static List<Seen> OnScreen(Vector2? mouse)
         {
-            var found = new List<(Seen Text, float Layer, int[] Order)>();
+            var found = new List<(Seen Text, float Layer, int[] Order)>(); var known = Known.ToList();
             foreach (var label in UnityEngine.Object.FindObjectsOfType<TMP_Text>()) Take(label, label.text, label.fontSize, label.isTextOverflowing);
             foreach (var label in UnityEngine.Object.FindObjectsOfType<Text>()) Take(label, label.text, label.fontSize, false);
             found.Sort((a, b) => a.Layer != b.Layer ? b.Layer.CompareTo(a.Layer) : Compare(a.Order, b.Order));
@@ -45,7 +45,7 @@ namespace SpiritIslandReport
                 foreach (var mask in label.GetComponentsInParent<Component>().Where(c => c is RectMask2D m && m.enabled || c is Mask n && n.enabled)) place = Common(place, Area((RectTransform)mask.transform, canvas));
                 place = Common(place, new Rect(0, 0, Screen.width, Screen.height));
                 if (place.width < 2 || place.height < 2) return;
-                var both = Reporter.Subject.Both?.Invoke(label);
+                var both = known.Select(k => k(label)).FirstOrDefault(b => b != null);
                 found.Add((new Seen
                 {
                     Path = PathOf(label.transform), Place = new Rect(place.x, Screen.height - place.yMax, place.width, place.height), Size = size,
@@ -53,6 +53,9 @@ namespace SpiritIslandReport
                 }, canvas == null ? float.MinValue : canvas.sortingOrder, OrderOf(label.transform)));
             }
         }
+
+        /// <summary>The plugins that know the original of a label.</summary>
+        private static IEnumerable<Func<Component, KeyValuePair<string, string>?>> Known => Subjects.There.Select(s => s.Both).Where(b => b != null);
 
         /// <summary>The object under the mouse, if it is one of the interface.</summary>
         public static string Under(Vector2 mouse)
@@ -113,7 +116,7 @@ namespace SpiritIslandReport
         /// </summary>
         public static string List(List<Seen> seen, Names names)
         {
-            var lines = new List<string>();
+            var lines = new List<string>(); bool knows = Known.Any();
             foreach (var same in seen.GroupBy(s => (s.Text, s.English)))
             {
                 var s = same.FirstOrDefault(x => x.Pointed) ?? same.First(); var about = new List<string>();
@@ -124,7 +127,7 @@ namespace SpiritIslandReport
                 lines.Add($"[{s.Path}] {string.Join("; ", about)}");
                 var (text, english) = names.Hide(Line(s.Text), s.English == null ? null : Line(s.English));
                 bool korean = text.Any(c => c >= '가' && c <= '힣');
-                lines.Add((korean ? "한: " : "영: ") + text + (korean || english != null ? "" : "   (번역 없음)"));
+                lines.Add((korean ? "한: " : "영: ") + text + (korean || english != null || !knows ? "" : "   (번역 없음)"));
                 if (english != null) lines.Add("영: " + english);
                 lines.Add("");
             }

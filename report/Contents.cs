@@ -22,39 +22,54 @@ namespace SpiritIslandReport
     internal sealed class Moment
     {
         public string Opened, Under;
+        /// <summary>The plugin the player was looking at.</summary>
+        public Subject Now;
         public List<Seen> Texts = new List<Seen>();
         public DateTimeOffset Time;
     }
 
     internal static class Contents
     {
-        public static Letter Write(string words, Moment moment, bool log)
+        /// <summary>file: one that goes along, after its Write. null: none.</summary>
+        public static Letter Write(Subject subject, string words, Moment moment, bool log, Enclosure file)
         {
-            var subject = Reporter.Subject; var names = Known();
+            var names = Known();
             var facts = new List<KeyValuePair<string, string>>(); var parts = new List<KeyValuePair<string, string>>();
             void Fact(string name, Func<string> tell) => facts.Add(new KeyValuePair<string, string>(name, Tell(tell, names)));
             void Part(string name, Func<string> tell) => parts.Add(new KeyValuePair<string, string>(name, Tell(tell, names)));
 
             Fact("플러그인", () => subject.Name + " " + subject.Version);
             Fact("게임", () => BuildInfo.VersionString);
-            Fact("화면", () => string.Join(", ", Enumerable.Range(0, SceneManager.sceneCount).Select(i => SceneManager.GetSceneAt(i).name)) + " (" + moment.Opened + ")");
+            Fact("화면", () => string.Join(", ", Enumerable.Range(0, SceneManager.sceneCount).Select(i => SceneManager.GetSceneAt(i).name)) + (moment.Now == null ? "" : $", {moment.Now.Name} 중") + " (" + moment.Opened + ")");
             Fact("마우스 밑", () => moment.Under);
             Fact("판", Game);
+            if (subject.Facts != null) foreach (var more in Few(subject.Facts)) Fact(more.Key, () => more.Value);
+            if (file != null) Fact("파일", () => file.Error != null ? throw file.Error : $"{file.Name}, {file.Size:N0}바이트");
             Fact("창", () => $"{Screen.width}x{Screen.height}" + (Screen.fullScreen ? ", 전체 화면" : ""));
             Fact("컴퓨터", () => $"{SystemInfo.operatingSystem}, {SystemInfo.graphicsDeviceType}, Unity {Application.unityVersion}");
             Fact("때", () => moment.Time.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture) + $", 게임을 켠 지 {Time.realtimeSinceStartup / 60:0}분");
-            Fact("바꾼 설정", () => string.Join("\n", subject.Config.Where(c => !Equals(c.Value.BoxedValue, c.Value.DefaultValue)).Select(c => $"{c.Key.Section}.{c.Key.Key} = {c.Value.GetSerializedValue()}")));
+            Fact("바꾼 설정", () => subject.Config == null ? null : string.Join("\n", subject.Config.Where(c => !Equals(c.Value.BoxedValue, c.Value.DefaultValue)).Select(c => $"{c.Key.Section}.{c.Key.Key} = {c.Value.GetSerializedValue()}")));
             Fact("켜진 플러그인", () => string.Join("\n", Chainloader.PluginInfos.Values.Select(p => p.Metadata.Name + " " + p.Metadata.Version)));
             Fact("패처", () => string.Join("\n", Directory.GetFiles(Paths.PatcherPluginPath, "*.dll", SearchOption.AllDirectories).Select(f => AssemblyName.GetAssemblyName(f)).Select(a => a.Name + " " + a.Version.ToString(3))));
 
             parts.Add(new KeyValuePair<string, string>($"화면의 글 ({moment.Texts.Count}개)", Labels.List(moment.Texts, names)));
-            if (subject.More != null) foreach (var more in subject.More()) Part(more.Key, () => more.Value);
+            if (subject.More != null) foreach (var more in Few(subject.More)) Part(more.Key, () => more.Value);
             if (log)
             {
                 Part("게임의 오류", () => LogRecorder.IsRecording() ? LogRecorder.GetErrorLogText() : null);
                 Part("LogOutput.log", Log);
             }
-            return new Letter(subject.Name, words, facts, parts);
+            var files = file?.Letters == null ? new KeyValuePair<string, string>[0] : new[] { new KeyValuePair<string, string>($"파일 {file.Name} ({file.Size}바이트)", file.Letters) };
+            return new Letter(subject.Name, words, facts, parts, files);
+        }
+
+        /// <summary>What the plugin tells, as far as it gets.</summary>
+        private static List<KeyValuePair<string, string>> Few(Func<IEnumerable<KeyValuePair<string, string>>> tell)
+        {
+            var told = new List<KeyValuePair<string, string>>();
+            try { foreach (var one in tell()) told.Add(one); }
+            catch (Exception e) { told.Add(new KeyValuePair<string, string>("플러그인이 말하는 것", $"(알 수 없음: {e.GetType().Name}, {e.Message})")); }
+            return told;
         }
 
         private static string Tell(Func<string> tell, Names names)
@@ -96,6 +111,7 @@ namespace SpiritIslandReport
             Add(() => new[] { Social.localUser.userName });
             Add(() => MultiplayerManager.PlayersEverInCurrentRoom.Values.Select(p => p.NickName));
             Add(() => new[] { MultiplayerManager.LocalPlayer?.NickName });
+            foreach (var plugin in Subjects.There) if (plugin.Players != null) Add(plugin.Players);
             return new Names(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName, players);
         }
     }

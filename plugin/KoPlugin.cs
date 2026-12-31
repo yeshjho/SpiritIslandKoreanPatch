@@ -46,7 +46,7 @@ using UnityEngine;
 
 namespace SpiritIslandKo
 {
-    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.11")]
+    [BepInPlugin("yeshjho.spiritisland.ko", "Spirit Island Korean", "1.1.12")]
     public class KoPlugin : BaseUnityPlugin
     {
         internal static Translator T;
@@ -163,7 +163,6 @@ namespace SpiritIslandKo
             if (!begun) { begun = true; Begin(); }
             story = false;   // left on if the game's own code failed
             CheckKey();
-            if (reports) try { SpiritIslandReport.Reporter.Frame(); } catch (Exception e) { reports = false; Log.LogWarning("reports: " + e); }
         }
 
         // the first frame: the first scene is loaded
@@ -328,8 +327,6 @@ namespace SpiritIslandKo
         // A button in the menus and a key open a window in which the player can write what is wrong (report/). With it go the texts on the screen
         // and the last sentences of the game, in both languages. That part uses the game's own types. If a new version of the game lacks one of
         // them, only the reports are gone, so nothing of it may be named in another method.
-        static bool reports;
-
         [MethodImpl(MethodImplOptions.NoInlining)]
         void TakeReports(Harmony harmony)
         {
@@ -337,9 +334,11 @@ namespace SpiritIslandKo
             var buttons = Config.Bind("Report", "Buttons", true, "Show the button for reports about the Korean patch in the menus.");
             SpiritIslandReport.Reporter.Start(new SpiritIslandReport.Subject
             {
-                Name = "한글 패치", Version = Info.Metadata.Version.ToString(), Log = Log, Config = Config, Key = key.Value, Buttons = buttons.Value, Both = Both, More = LastSentences,
+                Name = "한글 패치", English = "Korean Patch", Version = Info.Metadata.Version.ToString(), Log = Log, Config = Config, Key = key.Value, Buttons = buttons.Value,
+                Hint = ("잘못된 번역이나 오류, 바라는 점을 자유롭게 적어 주세요.", SpiritIslandReport.Subject.Asks),
+                Example = ("예) 어떤 카드에서 어떤 글이 이상한지, 무엇을 했을 때 문제가 생겼는지", "For example: which text is wrong on which card, or what you did when it went wrong"),
+                Both = Both, More = LastSentences,
             }, harmony);
-            reports = true;
         }
 
         static KeyValuePair<string, string>? Both(Component label)
