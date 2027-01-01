@@ -18,7 +18,7 @@ namespace SpiritIslandReport
         private static bool escape;
 
         private readonly Typing typing = new Typing();
-        private InputField field;
+        private Field field;
         private Toggle log, along;
         private Button send, cancel;
         private TextMeshProUGUI title, hint, says;
@@ -85,7 +85,7 @@ namespace SpiritIslandReport
             var paper = Look.New("Field", box).At(left, row + 108, inner, 236);
             paper.gameObject.SetActive(false);                                         // a field wants its parts when it wakes up
             var face = Look.Paint(paper, "ParchmentBoxBrownOutline", Color.white);
-            field = paper.gameObject.AddComponent<InputField>();
+            field = paper.gameObject.AddComponent<Field>();
             field.textComponent = Look.Plain(Look.New("Text", paper).Fill(14, 10), 18, Color.black);
             field.placeholder = Look.Plain(Look.New("Placeholder", paper).Fill(14, 10), 18, new Color(0, 0, 0, .4f));
             field.targetGraphic = face; field.transition = Selectable.Transition.None; field.navigation = new Navigation { mode = Navigation.Mode.None };

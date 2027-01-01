@@ -4,7 +4,7 @@
 //   Reporter   the start and the key that opens the window. Subject: the plugins, if several have these files. Others: those without them
 //   Places     the buttons in the game's menus
 //   Window     what the player sees. Look: pictures, letters and buttons as the game has them. Picker: the list of the plugins
-//              Typing: what is in the field. Block: the game behind the window waits
+//              Field: Unity's field, fit for Korean. Typing: what is in it. Block: the game behind the window waits
 //   Contents   what goes along, gathered from the game. Labels: the texts on the screen. Enclosure: a file
 //   Letter     how all of it is written down. Names: whose names do not go along
 //   Post       how it gets to GitHub. Sender: as whom

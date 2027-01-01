@@ -60,8 +60,11 @@ namespace SpiritIslandReport
 
     internal static class Subjects
     {
-        /// <summary>Which files these are. The first ones (1.1.11 of the Korean patch) knew no others (Reporter.TakeOver).</summary>
-        public const int Files = 2;
+        /// <summary>
+        /// Which files these are. The first ones (1.1.11 of the Korean patch) knew no others (Reporter.TakeOver). 2: 1.1.12 and 1.1.13, and 1.0.0 of the
+        /// replays. 3: Korean can be written in the middle of the text (Field).
+        /// </summary>
+        public const int Files = 3;
         private const string Place = "SpiritIslandReport";
 
         private static readonly List<object> all = Common();

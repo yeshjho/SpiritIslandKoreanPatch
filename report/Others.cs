@@ -28,6 +28,12 @@ namespace SpiritIslandReport
                     Hint = ("잘못된 표시나 오류, 바라는 점을 자유롭게 적어 주세요.", Subject.Asks),
                     Example = ("예) 어떤 정령의 어느 칸이 실제와 다른지, 무엇을 했을 때 문제가 생겼는지", "For example: which space of which spirit was not as it should be, or what you did when it went wrong"),
                 }),
+                Of("yeshjho.spiritisland.randomizer", new Subject
+                {
+                    Name = "무작위 선택기", English = "Randomizer",
+                    Hint = ("잘못 뽑힌 결과나 오류, 바라는 점을 자유롭게 적어 주세요.", Subject.Asks),
+                    Example = ("예) 확률을 어떻게 정하고 굴렸을 때 무엇이 잘못 나왔는지", "For example: how the chances were set when you rolled, and what was wrong with the result"),
+                }),
                 Of("YeshjhoMainMenuAnimationSkipPlugin", new Subject { Name = "메인 메뉴 스킵", English = "Main Menu Skip" }),
             };
             return known.Where(s => s != null).ToList();

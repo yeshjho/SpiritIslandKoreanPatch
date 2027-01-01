@@ -14,6 +14,8 @@ namespace SpiritIslandReport
         public const int Room = 60000;
         /// <summary>Of a longer text the beginning and the end are kept: how the game started and what happened last.</summary>
         private const int Head = 20000, Tail = 100000;
+        /// <summary>Of one thing in the table, which has to fit into the issue with all of it. Settings can be longer: the randomizer keeps whole sets of them.</summary>
+        private const int Much = 8000;
 
         public readonly string Title, Label;
         /// <summary>The text of the issue and those of the comments.</summary>
@@ -29,7 +31,7 @@ namespace SpiritIslandReport
             var text = new StringBuilder();
             foreach (var line in words.Trim().Replace("\r", "").Split('\n')) text.Append("> ").Append(Calm(line).Replace("<", "\\<")).Append('\n');
             text.Append("\n| 무엇 | 값 |\n| --- | --- |\n");
-            foreach (var fact in facts) if (!string.IsNullOrEmpty(fact.Value)) text.Append("| ").Append(fact.Key).Append(" | ").Append(Calm(fact.Value).Replace("|", "\\|").Replace("<", "\\<").Replace("\n", "<br>")).Append(" |\n");
+            foreach (var fact in facts) if (!string.IsNullOrEmpty(fact.Value)) text.Append("| ").Append(fact.Key).Append(" | ").Append(Calm(Short(fact.Value)).Replace("|", "\\|").Replace("<", "\\<").Replace("\n", "<br>")).Append(" |\n");
 
             void Next() { if (text.Length > 0) Texts.Add(text.ToString()); text.Clear(); }
             void Add(string name, List<string> pieces)
@@ -52,6 +54,8 @@ namespace SpiritIslandReport
             string fence = new string('`', Math.Max(3, longest + 1));
             return $"\n<details><summary>{name}</summary>\n\n{fence}text\n{text}\n{fence}\n\n</details>\n";
         }
+
+        private static string Short(string text) => text.Length <= Much ? text : Cut(text, Much) + $"… ({text.Length - Much:N0}자 생략)";
 
         private static string Shortened(string text) => text.Length <= Head + Tail ? text :
             Cut(text, Head) + $"\n\n... ({text.Length - Head - Tail:N0}자 생략) ...\n\n" + text.Substring(Whole(text, text.Length - Tail));
